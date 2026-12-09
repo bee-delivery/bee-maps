@@ -369,7 +369,7 @@ use BeeDelivery\BeeMaps\Fallback\ProviderChain;
 
 $results = BeeMaps::withFallback(
     ProviderChain::of(Provider::Here, Provider::Google),
-    new FallbackPolicy(minGeocodeMatchScore: 0.8), // opcional; null desliga
+    new FallbackPolicy(minGeocodeMatchScore: 0.8), // a política é opcional; minGeocodeMatchScore: null desliga o weak_match
     function (FallbackReport $report) {
         // toda chamada: quem respondeu, cada tentativa e o motivo da falha
     },
@@ -384,18 +384,31 @@ Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`.
 |---|---|
 | coleção vazia (geocode, reverso, autocomplete, busca), rota ou otimização sem solução, matriz sem nenhuma célula alcançável | `not_found` |
 | geocode com o melhor `matchScore` abaixo de `minGeocodeMatchScore` | `weak_match` |
+| `InvalidRequestException` fora de rota e otimização (inclui `MatrixTooLargeException` e `PlaceReferenceProviderMismatchException`) | `invalid_request` |
 | `ProviderUnavailableException`, `ProviderRateLimitException` e demais `ProviderRequestException` | `error` |
 | `ConfigurationException` (credencial, provedor não registrado, serviço não suportado) e `ProviderAuthenticationException` | `config_error` |
 
-**O que interrompe a cadeia:** `InvalidRequestException` fora de rota e otimização (inclui `MatrixTooLargeException` e `PlaceReferenceProviderMismatchException`). É a requisição que está errada, e o próximo provedor recusaria igual. A exceção sobe na hora, com motivo `invalid_request` no relatório.
+**Rota e otimização:** nesses dois serviços a `InvalidRequestException` significa "sem rota" e conta como `not_found`. `MatrixTooLargeException` é `invalid_request` em todos os serviços.
 
-**Quando ninguém serve:** volta o resultado fraco do primeiro provedor que deu `weak_match`. Se não houver, volta o primeiro `not_found` (coleção vazia, ou a exceção de sem rota). Se só houve erros, sobe a exceção do último provedor.
+**Quando ninguém serve:** volta o resultado fraco do primeiro provedor que deu `weak_match`. Se não houver, volta o primeiro `not_found` (coleção vazia, ou a exceção de sem rota). Depois, sobe a primeira `InvalidRequestException`. Por último, sobe a exceção do último provedor que deu erro. Ou seja: fraco > `not_found` > `invalid_request` > último erro.
+
+**O Google não devolve `matchScore`.** Na prática, `weak_match` só acontece com o HERE.
+
+**Bug não é falha de provedor.** Uma exceção que não é do bee-maps é relançada na hora, sem relatório.
 
 **`lookup()` não segue a cadeia:** a `PlaceReference` só vale no provedor que a emitiu, então o lookup vai direto a ele. Nas sugestões do autocomplete feito por cadeia, cada `PlaceReference` já traz o provedor que respondeu.
 
 **Métricas:** cada tentativa dispara o seu `MapRequestCompleted`, inclusive a que falhou.
 
-**O pacote não loga nem captura o `onReport`:** um `config_error` chega ao relatório com a exceção em `FallbackAttempt::$exception`, e cabe ao app logar. O callback não deve lançar exceção.
+**O pacote não loga nem captura o `onReport`:** um `config_error` chega ao relatório com a exceção em `FallbackAttempt::$exception`, e cabe ao app logar. O callback não deve lançar exceção. Ele serve para contadores e logs.
+
+**`lastReport()`:** para ler o relatório da última chamada sem callback. Vale `null` antes da primeira chamada e depois de uma chamada que terminou em bug (exceção que não é do bee-maps).
+
+```php
+$services = BeeMaps::withFallback(ProviderChain::of(Provider::Here, Provider::Google));
+$services->geocoding()->geocode('Avenida Paulista, 1000');
+$answeredBy = $services->lastReport()?->answeredBy;
+```
 
 ## Códigos de país
 
@@ -441,7 +454,7 @@ Todas descendem de `BeeMapsException`, e as três últimas expõem `provider()`,
 
 **Nenhum resultado não é erro.** Buscas devolvem coleção vazia; `lookup()` devolve `null`. Quem decide se isso é um problema é o seu caso de uso.
 
-Com `withFallback()`, estas exceções também decidem se a chamada passa ao próximo provedor da cadeia. Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
+Com `withFallback()`, estas exceções também decidem se a chamada passa ao próximo provedor da cadeia (inclusive `InvalidRequestException`). Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
 
 **Credenciais não vazam para o log.** Mensagens de erro de conexão do cURL incluem a URL completa, e o HERE envia a chave na query string. O pacote redige esses valores (`apiKey=[REDACTED]`) antes de construir a exceção, e não encadeia a exceção original — que carregaria a mensagem crua para o seu rastreador de erros.
 
