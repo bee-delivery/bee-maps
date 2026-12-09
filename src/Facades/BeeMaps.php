@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static \BeeDelivery\BeeMaps\Contracts\Services\RouteMatrix routeMatrix(\BeeDelivery\BeeMaps\Enums\Provider $provider)
  * @method static \BeeDelivery\BeeMaps\Contracts\Services\RouteOptimization routeOptimization(\BeeDelivery\BeeMaps\Enums\Provider $provider)
  * @method static \BeeDelivery\BeeMaps\Contracts\Services\Routing routing(\BeeDelivery\BeeMaps\Enums\Provider $provider)
+ * @method static \BeeDelivery\BeeMaps\Fallback\FallbackServices withFallback(\BeeDelivery\BeeMaps\Fallback\ProviderChain $chain, ?\BeeDelivery\BeeMaps\Fallback\FallbackPolicy $policy = null, ?callable $onReport = null)
  *
  * @see MapServiceFactory
  */
