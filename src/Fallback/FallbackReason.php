@@ -20,6 +20,6 @@ enum FallbackReason: string
     /** Credencial, provedor nao registrado ou servico nao suportado. Passa ao proximo; o app deve logar. */
     case ConfigError = 'config_error';
 
-    /** A requisicao e invalida. A cadeia para aqui: o proximo provedor recusaria igual. */
+    /** A requisicao foi recusada por este provedor (ex.: limite de matriz). Passa ao proximo; se ninguem servir, a primeira e relancada (depois de fraco e not_found). */
     case InvalidRequest = 'invalid_request';
 }
