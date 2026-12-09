@@ -134,6 +134,7 @@ final class FallbackServicesTest extends TestCase
         $route = $this->services()->routing()->route(new RouteRequest(self::point(), self::point()));
 
         $this->assertSame(1500, $route->distance->meters);
+        $this->assertSame(Service::Routing, $this->reports[0]->service);
         $this->assertSame(FallbackReason::NotFound, $this->reports[0]->attempts[0]->failure);
     }
 
@@ -145,6 +146,7 @@ final class FallbackServicesTest extends TestCase
         $route = $this->services()->routing()->route(new RouteRequest(self::point(), self::point()));
 
         $this->assertSame(900, $route->distance->meters);
+        $this->assertSame(Service::Routing, $this->reports[0]->service);
         $this->assertSame(FallbackReason::Error, $this->reports[0]->attempts[0]->failure);
     }
 
@@ -156,6 +158,7 @@ final class FallbackServicesTest extends TestCase
         $result = $this->services()->routeMatrix()->matrix(new RouteMatrixRequest([self::point()], [self::point()]));
 
         $this->assertTrue($result->all()[0]->reachable);
+        $this->assertSame(Service::RouteMatrix, $this->reports[0]->service);
         $this->assertSame(Provider::Google, $this->reports[0]->answeredBy);
     }
 
@@ -169,6 +172,7 @@ final class FallbackServicesTest extends TestCase
         $this->services()->routeMatrix()->matrix(new RouteMatrixRequest([self::point()], [self::point(), self::point()]));
 
         $this->assertArrayNotHasKey('matrix', $this->google->services->calls);
+        $this->assertSame(Service::RouteMatrix, $this->reports[0]->service);
         $this->assertSame(Provider::Here, $this->reports[0]->answeredBy);
     }
 
@@ -189,6 +193,23 @@ final class FallbackServicesTest extends TestCase
 
         $this->assertSame('google.routes', $result->strategy);
         $this->assertSame(Service::RouteOptimization, $this->reports[0]->service);
+    }
+
+    public function test_last_report_is_null_before_any_call_and_follows_the_latest_call(): void
+    {
+        $this->google->services->handlers['route'] = fn () => self::route(900);
+        $services = $this->services();
+
+        $this->assertNull($services->lastReport());
+
+        $this->here->services->handlers['route'] = fn () => self::route(100);
+        $services->routing()->route(new RouteRequest(self::point(), self::point()));
+        $this->assertSame(Provider::Here, $services->lastReport()?->answeredBy);
+
+        $this->here->services->handlers['route'] = fn () => throw new ProviderUnavailableException(Provider::Here, Service::Routing, 'timeout', 0);
+        $services->routing()->route(new RouteRequest(self::point(), self::point()));
+        $this->assertSame(Provider::Google, $services->lastReport()?->answeredBy);
+        $this->assertSame($this->reports[1], $services->lastReport());
     }
 
     public function test_on_report_is_optional(): void

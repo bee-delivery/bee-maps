@@ -18,13 +18,23 @@ final class FallbackServices
 {
     private readonly FallbackRunner $runner;
 
+    /** @param (callable(FallbackReport): void)|null $onReport */
     public function __construct(
         private readonly MapServiceFactory $maps,
         private readonly ProviderChain $chain,
         private readonly FallbackPolicy $policy,
         ?callable $onReport,
     ) {
-        $this->runner = new FallbackRunner($onReport === null ? null : $onReport(...));
+        $this->runner = new FallbackRunner($onReport);
+    }
+
+    /**
+     * Relatorio da ultima chamada feita por estes servicos. Null antes da
+     * primeira chamada ou se a ultima terminou num bug (excecao desconhecida).
+     */
+    public function lastReport(): ?FallbackReport
+    {
+        return $this->runner->lastReport();
     }
 
     public function autocomplete(): Autocomplete

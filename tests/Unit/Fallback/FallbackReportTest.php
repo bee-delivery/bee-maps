@@ -19,7 +19,6 @@ final class FallbackReportTest extends TestCase
 
         $this->assertTrue($report->answeredByFirst());
         $this->assertFalse($report->weakResultKept());
-        $this->assertFalse($report->aborted());
     }
 
     public function test_answered_by_second_is_not_first(): void
@@ -41,14 +40,5 @@ final class FallbackReportTest extends TestCase
 
         $this->assertTrue($report->weakResultKept());
         $this->assertFalse($report->answeredByFirst());
-    }
-
-    public function test_aborted_when_the_last_attempt_was_an_invalid_request(): void
-    {
-        $report = new FallbackReport(Service::RouteMatrix, [
-            new FallbackAttempt(Provider::Here, FallbackReason::InvalidRequest, null),
-        ], null, null);
-
-        $this->assertTrue($report->aborted());
     }
 }

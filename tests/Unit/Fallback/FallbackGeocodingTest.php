@@ -5,6 +5,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Fallback;
 use BeeDelivery\BeeMaps\DTOs\Responses\GeocodeResult;
 use BeeDelivery\BeeMaps\DTOs\Responses\GeocodeResultCollection;
 use BeeDelivery\BeeMaps\Enums\Provider;
+use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Fallback\FallbackGeocoding;
 use BeeDelivery\BeeMaps\Fallback\FallbackPolicy;
 use BeeDelivery\BeeMaps\Fallback\FallbackReason;
@@ -126,6 +127,7 @@ final class FallbackGeocodingTest extends TestCase
         $result = $this->geocoding()->reverse(new Coordinates(-23.5, -46.6));
 
         $this->assertSame('google', $result->first()?->address->formatted);
+        $this->assertSame(Service::Geocoding, $this->reports[0]->service);
     }
 
     public function test_lookup_goes_straight_to_the_provider_of_the_reference(): void

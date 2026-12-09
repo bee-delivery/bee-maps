@@ -3,16 +3,15 @@
 namespace BeeDelivery\BeeMaps\Fallback;
 
 use BeeDelivery\BeeMaps\Enums\Provider;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
 
 /**
  * Ordem em que os provedores sao tentados para um servico. Quem monta a cadeia
  * e o app (configuracao por franquia, global, padrao): o pacote so a executa.
  */
-final class ProviderChain
+final readonly class ProviderChain
 {
     /** @param list<Provider> $providers */
-    private function __construct(private readonly array $providers)
+    private function __construct(private array $providers)
     {
     }
 
@@ -27,7 +26,7 @@ final class ProviderChain
         }
 
         if ($unique === []) {
-            throw new InvalidRequestException('Uma cadeia de provedores precisa de ao menos um provedor.');
+            throw new \InvalidArgumentException('Uma cadeia de provedores precisa de ao menos um provedor.');
         }
 
         return new self($unique);

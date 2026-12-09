@@ -3,7 +3,6 @@
 namespace BeeDelivery\BeeMaps\Tests\Unit\Fallback;
 
 use BeeDelivery\BeeMaps\Enums\Provider;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
 use BeeDelivery\BeeMaps\Fallback\ProviderChain;
 use BeeDelivery\BeeMaps\Tests\TestCase;
 
@@ -19,7 +18,7 @@ final class ProviderChainTest extends TestCase
 
     public function test_an_empty_chain_is_refused(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(\InvalidArgumentException::class);
 
         ProviderChain::of();
     }

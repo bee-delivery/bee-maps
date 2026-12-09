@@ -2,6 +2,7 @@
 
 namespace BeeDelivery\BeeMaps\Fallback;
 
+use BeeDelivery\BeeMaps\DTOs\Responses\GeocodeResult;
 use BeeDelivery\BeeMaps\DTOs\Responses\GeocodeResultCollection;
 
 final readonly class FallbackPolicy
@@ -17,8 +18,9 @@ final readonly class FallbackPolicy
     }
 
     /**
-     * Resultado sem score (o Google nunca devolve) nunca e fraco. Colecao vazia
-     * tambem nao: vazio e not_found, decidido por quem chama.
+     * Resultados sem score (o Google nunca devolve) sao ignorados; uma colecao
+     * sem nenhum score nunca e fraca. Colecao vazia tambem nao: vazio e
+     * not_found, decidido por quem chama.
      */
     public function isWeakGeocode(GeocodeResultCollection $results): bool
     {
@@ -27,7 +29,7 @@ final readonly class FallbackPolicy
         }
 
         $scores = array_filter(
-            array_map(fn ($result) => $result->matchScore, $results->all()),
+            array_map(fn (GeocodeResult $result) => $result->matchScore, $results->all()),
             fn (?float $score) => $score !== null,
         );
 

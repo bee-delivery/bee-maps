@@ -86,7 +86,7 @@ final class MapServiceFactory
      * Os servicos executados por uma cadeia de provedores: cada chamada tenta
      * os provedores em ordem e passa ao proximo quando o atual nao serve.
      *
-     * @param callable(\BeeDelivery\BeeMaps\Fallback\FallbackReport): void|null $onReport
+     * @param (callable(\BeeDelivery\BeeMaps\Fallback\FallbackReport): void)|null $onReport
      *        Recebe o relatorio de TODA chamada, inclusive quando o primeiro
      *        provedor responde. Nao deve lancar: o pacote nao captura.
      */

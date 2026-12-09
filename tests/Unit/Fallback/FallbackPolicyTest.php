@@ -52,4 +52,12 @@ final class FallbackPolicyTest extends TestCase
         // Vazio e not_found, decidido por quem chama: fraco e so resultado ruim.
         $this->assertFalse((new FallbackPolicy(0.8))->isWeakGeocode($this->results()));
     }
+
+    public function test_scores_missing_are_ignored_when_others_exist(): void
+    {
+        $policy = new FallbackPolicy(0.8);
+
+        $this->assertTrue($policy->isWeakGeocode($this->results(null, 0.5)));
+        $this->assertFalse($policy->isWeakGeocode($this->results(null, 0.9)));
+    }
 }

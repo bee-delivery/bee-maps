@@ -24,9 +24,23 @@ final class FallbackRunner
      */
     private const NOT_FOUND_BY_EXCEPTION = [Service::Routing, Service::RouteOptimization];
 
-    /** @param Closure(FallbackReport): void|null $onReport */
-    public function __construct(private readonly ?Closure $onReport)
+    private ?FallbackReport $lastReport = null;
+
+    private readonly ?Closure $onReport;
+
+    /** @param (callable(FallbackReport): void)|null $onReport */
+    public function __construct(?callable $onReport)
     {
+        $this->onReport = $onReport === null ? null : $onReport(...);
+    }
+
+    /**
+     * Relatorio da ultima chamada. Null antes da primeira e quando a ultima
+     * terminou numa excecao desconhecida (bug), que sai sem relatorio.
+     */
+    public function lastReport(): ?FallbackReport
+    {
+        return $this->lastReport;
     }
 
     /**
@@ -39,6 +53,8 @@ final class FallbackRunner
      */
     public function run(Service $service, ProviderChain $chain, callable $call, callable $judge): mixed
     {
+        $this->lastReport = null;
+
         /** @var list<FallbackAttempt> $attempts */
         $attempts = [];
         $weakFrom = null;
@@ -46,6 +62,7 @@ final class FallbackRunner
         $hasNotFound = false;
         $notFoundResult = null;
         $notFoundException = null;
+        $invalidException = null;
         $lastError = null;
 
         foreach ($chain->providers() as $provider) {
@@ -60,10 +77,8 @@ final class FallbackRunner
 
                 $attempts[] = new FallbackAttempt($provider, $reason, $exception);
 
-                if ($reason === FallbackReason::InvalidRequest) {
-                    $this->report(new FallbackReport($service, $attempts, null, null));
-
-                    throw $exception;
+                if ($reason === FallbackReason::InvalidRequest && $invalidException === null) {
+                    $invalidException = $exception;
                 }
 
                 if ($reason === FallbackReason::NotFound && ! $hasNotFound) {
@@ -116,6 +131,10 @@ final class FallbackRunner
             return $notFoundResult;
         }
 
+        if ($invalidException !== null) {
+            throw $invalidException;
+        }
+
         // A cadeia nunca e vazia e todo caminho acima ou retorna ou registra
         // um erro: aqui $lastError e sempre a excecao do ultimo provedor.
         throw $lastError;
@@ -140,6 +159,8 @@ final class FallbackRunner
 
     private function report(FallbackReport $report): void
     {
+        $this->lastReport = $report;
+
         if ($this->onReport !== null) {
             ($this->onReport)($report);
         }

@@ -35,11 +35,4 @@ final readonly class FallbackReport
     {
         return $this->weakResultFrom !== null;
     }
-
-    public function aborted(): bool
-    {
-        $last = $this->attempts[count($this->attempts) - 1] ?? null;
-
-        return $last?->failure === FallbackReason::InvalidRequest;
-    }
 }

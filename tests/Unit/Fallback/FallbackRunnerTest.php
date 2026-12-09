@@ -143,30 +143,143 @@ final class FallbackRunnerTest extends TestCase
         }
     }
 
-    public function test_invalid_request_in_other_services_aborts_the_chain(): void
+    public function test_invalid_request_in_other_services_passes_to_the_next(): void
     {
-        $exception = new InvalidRequestException('requisicao invalida');
+        $result = $this->runChain(Service::PlaceSearch, ['here' => new InvalidRequestException('requisicao invalida'), 'google' => 'ok-google']);
 
-        try {
-            $this->runChain(Service::PlaceSearch, ['here' => $exception, 'google' => new RuntimeException('nao devia chamar')]);
-            $this->fail('Devia relancar a InvalidRequestException.');
-        } catch (InvalidRequestException $caught) {
-            $this->assertSame($exception, $caught);
-        }
-
+        $this->assertSame('ok-google', $result);
         $report = $this->onlyReport();
-        $this->assertTrue($report->aborted());
-        $this->assertNull($report->answeredBy);
+        $this->assertSame(Provider::Google, $report->answeredBy);
+        $this->assertSame([FallbackReason::InvalidRequest, null], $this->failures($report));
     }
 
-    public function test_matrix_too_large_aborts_even_in_routing(): void
+    public function test_matrix_too_large_passes_to_the_next_as_invalid_request_even_in_routing(): void
     {
-        $this->expectException(MatrixTooLargeException::class);
-
-        $this->runChain(Service::Routing, [
+        $result = $this->runChain(Service::Routing, [
             'here' => MatrixTooLargeException::make(Provider::Here, 200, 100),
-            'google' => new RuntimeException('nao devia chamar'),
+            'google' => 'ok-google',
         ]);
+
+        $this->assertSame('ok-google', $result);
+        $this->assertSame([FallbackReason::InvalidRequest, null], $this->failures($this->onlyReport()));
+    }
+
+    public function test_all_invalid_request_rethrows_the_first(): void
+    {
+        $first = new InvalidRequestException('primeira');
+
+        try {
+            $this->runChain(Service::PlaceSearch, ['here' => $first, 'google' => new InvalidRequestException('segunda')]);
+            $this->fail('Devia relancar a primeira.');
+        } catch (InvalidRequestException $caught) {
+            $this->assertSame($first, $caught);
+        }
+
+        $this->assertSame([FallbackReason::InvalidRequest, FallbackReason::InvalidRequest], $this->failures($this->onlyReport()));
+    }
+
+    public function test_invalid_request_outranks_a_later_error(): void
+    {
+        $invalid = new InvalidRequestException('invalida');
+
+        try {
+            $this->runChain(Service::PlaceSearch, ['here' => $invalid, 'google' => $this->unavailable(Provider::Google)]);
+            $this->fail('Devia relancar a InvalidRequest.');
+        } catch (InvalidRequestException $caught) {
+            $this->assertSame($invalid, $caught);
+        }
+    }
+
+    public function test_not_found_outranks_a_later_invalid_request(): void
+    {
+        $result = $this->runChain(Service::Geocoding, ['here' => 'vazio', 'google' => new InvalidRequestException('invalida')]);
+
+        $this->assertSame('vazio', $result);
+        $this->assertSame([FallbackReason::NotFound, FallbackReason::InvalidRequest], $this->failures($this->onlyReport()));
+    }
+
+    public function test_weak_result_outranks_a_later_error(): void
+    {
+        $result = $this->runChain(Service::Geocoding, ['here' => 'fraco', 'google' => $this->unavailable(Provider::Google)]);
+
+        $this->assertSame('fraco', $result);
+        $this->assertSame(Provider::Here, $this->onlyReport()->weakResultFrom);
+    }
+
+    public function test_weak_result_outranks_a_later_not_found_by_exception(): void
+    {
+        $result = $this->runChain(Service::Routing, ['here' => 'fraco', 'google' => new InvalidRequestException('sem rota')]);
+
+        $this->assertSame('fraco', $result);
+    }
+
+    public function test_first_not_found_by_value_wins_over_a_later_not_found_by_exception(): void
+    {
+        $result = $this->runChain(Service::Routing, ['here' => 'vazio', 'google' => new InvalidRequestException('sem rota')]);
+
+        $this->assertSame('vazio', $result);
+    }
+
+    public function test_all_config_errors_rethrow_the_last(): void
+    {
+        $last = new ProviderAuthenticationException(Provider::Google, Service::Routing, 'chave invalida', 401);
+
+        try {
+            $this->runChain(Service::Routing, [
+                'here' => MissingCredentialsException::make(Provider::Here, 'bee-maps.here.api_key'),
+                'google' => $last,
+            ]);
+            $this->fail('Devia relancar o ultimo.');
+        } catch (ProviderAuthenticationException $caught) {
+            $this->assertSame($last, $caught);
+        }
+    }
+
+    public function test_last_report_is_null_before_any_call_and_after_an_unknown_throwable(): void
+    {
+        $runner = new FallbackRunner(null);
+        $this->assertNull($runner->lastReport());
+
+        $chain = $this->chain();
+        $runner->run(Service::Geocoding, $chain, fn () => 'ok', fn () => null);
+        $this->assertNotNull($runner->lastReport());
+
+        try {
+            $runner->run(Service::Geocoding, $chain, fn () => throw new RuntimeException('bug'), fn () => null);
+            $this->fail('Devia relancar o bug.');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertNull($runner->lastReport());
+    }
+
+    public function test_last_report_is_the_report_of_the_latest_call(): void
+    {
+        $runner = new FallbackRunner(null);
+        $judge = fn (mixed $result) => $result === 'vazio' ? FallbackReason::NotFound : null;
+
+        $runner->run(Service::Geocoding, $this->chain(), fn () => 'ok', $judge);
+        $first = $runner->lastReport();
+        $this->assertSame(Provider::Here, $first?->answeredBy);
+
+        $runner->run(Service::Geocoding, $this->chain(), fn (Provider $p) => $p === Provider::Here ? 'vazio' : 'ok', $judge);
+        $second = $runner->lastReport();
+
+        $this->assertNotSame($first, $second);
+        $this->assertSame(Provider::Google, $second?->answeredBy);
+    }
+
+    public function test_last_report_is_set_when_the_chain_is_exhausted(): void
+    {
+        $runner = new FallbackRunner(null);
+
+        try {
+            $runner->run(Service::Routing, $this->chain(), fn () => throw $this->unavailable(Provider::Here), fn () => null);
+        } catch (ProviderUnavailableException) {
+        }
+
+        $this->assertNull($runner->lastReport()?->answeredBy);
+        $this->assertCount(2, $runner->lastReport()->attempts);
     }
 
     public function test_unknown_throwables_are_not_swallowed(): void
