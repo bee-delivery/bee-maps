@@ -356,6 +356,47 @@ BEE_MAPS_GOOGLE_RO_CLIENT_EMAIL=
 
 Pedir `fleet_routing` sem o pacote instalado lança `ConfigurationException` dizendo o comando **e** que o default `matrix_tsp` não precisa dele. Credencial incompleta lança `MissingCredentialsException` nomeando a chave que falta.
 
+## Cadeia de provedores e fallback
+
+`withFallback()` executa qualquer serviço numa cadeia ordenada: cada provedor é tentado em ordem até um servir.
+
+```php
+use BeeDelivery\BeeMaps\Enums\Provider;
+use BeeDelivery\BeeMaps\Facades\BeeMaps;
+use BeeDelivery\BeeMaps\Fallback\FallbackPolicy;
+use BeeDelivery\BeeMaps\Fallback\FallbackReport;
+use BeeDelivery\BeeMaps\Fallback\ProviderChain;
+
+$results = BeeMaps::withFallback(
+    ProviderChain::of(Provider::Here, Provider::Google),
+    new FallbackPolicy(minGeocodeMatchScore: 0.8), // opcional; null desliga
+    function (FallbackReport $report) {
+        // toda chamada: quem respondeu, cada tentativa e o motivo da falha
+    },
+)->geocoding()->geocode('Avenida Paulista, 1000');
+```
+
+Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`...), então o resultado é consumido como sempre.
+
+**O que passa ao próximo provedor:**
+
+| Situação | Motivo (`FallbackReason`) |
+|---|---|
+| coleção vazia (geocode, reverso, autocomplete, busca), rota ou otimização sem solução, matriz sem nenhuma célula alcançável | `not_found` |
+| geocode com o melhor `matchScore` abaixo de `minGeocodeMatchScore` | `weak_match` |
+| `ProviderUnavailableException`, `ProviderRateLimitException` e demais `ProviderRequestException` | `error` |
+| `ConfigurationException` (credencial, provedor não registrado, serviço não suportado) e `ProviderAuthenticationException` | `config_error` |
+
+**O que interrompe a cadeia:** `InvalidRequestException` fora de rota e otimização (inclui `MatrixTooLargeException` e `PlaceReferenceProviderMismatchException`). É a requisição que está errada, e o próximo provedor recusaria igual. A exceção sobe na hora, com motivo `invalid_request` no relatório.
+
+**Quando ninguém serve:** volta o resultado fraco do primeiro provedor que deu `weak_match`. Se não houver, volta o primeiro `not_found` (coleção vazia, ou a exceção de sem rota). Se só houve erros, sobe a exceção do último provedor.
+
+**`lookup()` não segue a cadeia:** a `PlaceReference` só vale no provedor que a emitiu, então o lookup vai direto a ele. Nas sugestões do autocomplete feito por cadeia, cada `PlaceReference` já traz o provedor que respondeu.
+
+**Métricas:** cada tentativa dispara o seu `MapRequestCompleted`, inclusive a que falhou.
+
+**O pacote não loga nem captura o `onReport`:** um `config_error` chega ao relatório com a exceção em `FallbackAttempt::$exception`, e cabe ao app logar. O callback não deve lançar exceção.
+
 ## Códigos de país
 
 O pacote aceita ISO 3166-1 **alpha-2** (`BR`) ou **alpha-3** (`BRA`) e converte para o formato que cada API exige — o Google quer alpha-2, o HERE quer alpha-3. Um código inválido lança `InvalidRequestException` em vez de produzir um filtro que a API ignora em silêncio.
@@ -399,6 +440,8 @@ BEE_MAPS_HERE_PARTIAL_THRESHOLD=1.0
 Todas descendem de `BeeMapsException`, e as três últimas expõem `provider()`, `service()`, `httpStatus()` e `providerCode()`.
 
 **Nenhum resultado não é erro.** Buscas devolvem coleção vazia; `lookup()` devolve `null`. Quem decide se isso é um problema é o seu caso de uso.
+
+Com `withFallback()`, estas exceções também decidem se a chamada passa ao próximo provedor da cadeia. Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
 
 **Credenciais não vazam para o log.** Mensagens de erro de conexão do cURL incluem a URL completa, e o HERE envia a chave na query string. O pacote redige esses valores (`apiKey=[REDACTED]`) antes de construir a exceção, e não encadeia a exceção original — que carregaria a mensagem crua para o seu rastreador de erros.
 
