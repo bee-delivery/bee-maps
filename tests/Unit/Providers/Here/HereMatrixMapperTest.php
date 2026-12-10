@@ -4,7 +4,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Here;
 
 use BeeDelivery\BeeMaps\DTOs\Requests\RouteMatrixRequest;
 use BeeDelivery\BeeMaps\Enums\TravelMode;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereMatrixRequestMapper;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereMatrixResponseMapper;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -98,7 +98,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_a_response_without_a_matrix_becomes_an_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/matriz/i');
 
         // Envelope de job em vez de matriz: acontece se o async=false se perder
@@ -110,7 +110,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_a_matrix_smaller_than_requested_becomes_an_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/1x2|incompleta|dimens/i');
 
         (new HereMatrixResponseMapper())->toCollection([
@@ -125,7 +125,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_swapped_dimensions_become_an_exception_even_with_the_right_product(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/3x2|2x3|dimens/i');
 
         // 3x2 e 2x3 tem o mesmo produto: a guarda por contagem deixava passar,
@@ -140,7 +140,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_missing_distances_become_an_exception_instead_of_a_zero_meter_matrix(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/distances|medida/i');
 
         // Sem esta guarda o `?? 0` fabricava a matriz inteira como alcancavel
@@ -155,7 +155,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_a_measure_array_shorter_than_the_grid_becomes_an_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
         (new HereMatrixResponseMapper())->toCollection(['matrix' => [
             'numOrigins' => 2,
@@ -167,7 +167,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_error_codes_present_but_short_become_an_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
         // errorCodes ausente significa "tudo alcancavel" e continua valendo;
         // errorCodes presente e curto faria o `?? 0` marcar como alcancavel
@@ -183,7 +183,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_a_scalar_measure_field_becomes_a_typed_exception_not_a_type_error(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/lista|distances/i');
 
         // `??` so absorve null: sem is_array(), array_values() estoura TypeError,
@@ -198,7 +198,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_a_non_numeric_measure_becomes_an_exception_instead_of_an_invented_zero(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/numero|numeric/i');
 
         // Contar nao basta: um null no meio de um array do tamanho certo passava
@@ -215,7 +215,7 @@ final class HereMatrixMapperTest extends TestCase
 
     public function test_scalar_error_codes_become_a_typed_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
         (new HereMatrixResponseMapper())->toCollection(['matrix' => [
             'numOrigins' => 1,

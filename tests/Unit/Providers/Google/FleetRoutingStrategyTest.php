@@ -7,7 +7,6 @@ use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Optimization\FleetRoutingStrategy;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
@@ -153,7 +152,7 @@ final class FleetRoutingStrategyTest extends TestCase
             'metrics' => ['aggregatedRouteMetrics' => ['travelDistanceMeters' => 1, 'travelDuration' => '1s']],
         ], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/2 de 3/');
 
         $this->strategy()->optimize($this->request());

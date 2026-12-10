@@ -6,7 +6,7 @@ use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\MapServiceFactory;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Tests\TestCase;
@@ -192,7 +192,7 @@ final class ParidadeRouteOptimizationTest extends TestCase
             ]]], 200),
         ]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
         $this->app->make(MapServiceFactory::class)
             ->routeOptimization($provider)

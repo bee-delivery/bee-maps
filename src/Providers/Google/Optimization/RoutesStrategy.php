@@ -8,7 +8,7 @@ use BeeDelivery\BeeMaps\DTOs\Responses\OptimizedWaypoints;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteRequestMapper;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
@@ -125,8 +125,8 @@ final class RoutesStrategy implements OptimizationStrategy
         };
     }
 
-    private function error(string $message): ProviderRequestException
+    private function error(string $message): ProviderResponseException
     {
-        return new ProviderRequestException(Provider::Google, Service::RouteOptimization, $message, 200);
+        return new ProviderResponseException(Provider::Google, Service::RouteOptimization, $message, 200);
     }
 }

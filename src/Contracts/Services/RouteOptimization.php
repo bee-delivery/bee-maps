@@ -19,8 +19,8 @@ interface RouteOptimization
      *         quando o provider nao consegue ordenar os pontos informados (sem
      *         solucao; subclasse de InvalidRequestException)
      * @throws \BeeDelivery\BeeMaps\Exceptions\ProviderRequestException
-     *         quando a resposta nao descreve uma ordem completa e valida (no
-     *         HERE, a subclasse ProviderResponseException)
+     *         quando a resposta nao descreve uma ordem completa e valida (nos
+     *         dois provedores, a subclasse ProviderResponseException)
      */
     public function optimize(OptimizeWaypointsRequest $request): OptimizedWaypoints;
 }

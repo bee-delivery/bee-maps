@@ -7,6 +7,7 @@ use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntryCollection;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Support\CredentialRedaction;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Duration;
@@ -17,7 +18,11 @@ final class GoogleRouteMatrixResponseMapper
      * @param int $origins  Quantas origens a requisicao pediu.
      * @param int $destinations Quantos destinos a requisicao pediu.
      *
-     * @throws ProviderRequestException quando a resposta nao descreve a grade inteira
+     * @throws ProviderResponseException quando a resposta nao descreve a grade inteira
+     *         (corpo 200 fora do contrato)
+     * @throws ProviderRequestException quando o Google reporta erro no corpo com
+     *         HTTP 200. Fica na classe-pai: e o provedor dizendo que falhou, com
+     *         o codigo dele, nao um corpo fora do contrato.
      */
     public function toCollection(array $response, int $origins, int $destinations): RouteMatrixEntryCollection
     {
@@ -52,7 +57,7 @@ final class GoogleRouteMatrixResponseMapper
             // da faixa pedida e par repetido somam certo e deixam buraco, porque
             // a colecao indexa por par e o repetido sobrescreve o anterior.
             if ($origin < 0 || $origin >= $origins || $destination < 0 || $destination >= $destinations) {
-                throw new ProviderRequestException(
+                throw new ProviderResponseException(
                     Provider::Google,
                     Service::RouteMatrix,
                     sprintf(
@@ -69,7 +74,7 @@ final class GoogleRouteMatrixResponseMapper
             $pair = $origin . ':' . $destination;
 
             if (isset($seen[$pair])) {
-                throw new ProviderRequestException(
+                throw new ProviderResponseException(
                     Provider::Google,
                     Service::RouteMatrix,
                     sprintf('O Google devolveu o par (%d,%d) duplicado.', $origin, $destination),
@@ -95,7 +100,7 @@ final class GoogleRouteMatrixResponseMapper
         // Com todos os pares distintos e dentro da faixa, a contagem certa passa
         // a significar grade completa — e so agora ela prova alguma coisa.
         if (count($entries) !== $origins * $destinations) {
-            throw new ProviderRequestException(
+            throw new ProviderResponseException(
                 Provider::Google,
                 Service::RouteMatrix,
                 sprintf(

@@ -5,7 +5,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Google;
 use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteRequestMapper;
 use BeeDelivery\BeeMaps\Providers\Google\Optimization\RoutesStrategy;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
@@ -127,7 +127,7 @@ final class RoutesStrategyTest extends TestCase
             ]],
         ], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/3 pernas.*4|4.*3 pernas/s');
 
         $this->strategy()->optimize(new OptimizeWaypointsRequest(
@@ -151,7 +151,7 @@ final class RoutesStrategyTest extends TestCase
             ]],
         ], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/2 de 3/');
 
         $this->strategy()->optimize(new OptimizeWaypointsRequest(

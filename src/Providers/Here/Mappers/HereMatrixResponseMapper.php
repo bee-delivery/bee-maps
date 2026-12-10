@@ -6,7 +6,7 @@ use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntry;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntryCollection;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Duration;
 
@@ -16,7 +16,8 @@ final class HereMatrixResponseMapper
      * @param int $origins  Quantas origens a requisicao pediu.
      * @param int $destinations Quantos destinos a requisicao pediu.
      *
-     * @throws ProviderRequestException quando a resposta nao traz a grade inteira
+     * @throws ProviderResponseException quando a resposta nao traz a grade inteira
+     *         (corpo 200 fora do contrato)
      */
     public function toCollection(array $response, int $origins, int $destinations): RouteMatrixEntryCollection
     {
@@ -26,7 +27,7 @@ final class HereMatrixResponseMapper
         // vazia. Devolver colecao vazia aqui faria o chamador ler "nenhum par
         // tem rota" onde a verdade e "a matriz nao foi calculada".
         if (! is_array($matrix)) {
-            throw new ProviderRequestException(
+            throw new ProviderResponseException(
                 Provider::Here,
                 Service::RouteMatrix,
                 'O HERE respondeu sem a matriz (provavelmente um envelope de job assincrono). '
@@ -41,7 +42,7 @@ final class HereMatrixResponseMapper
         // Comparar o PRODUTO nao enxerga a troca: 3x2 e 2x3 dao 6 nos dois
         // casos, e o resultado sai com origem fantasma e par pedido faltando.
         if ($returnedOrigins !== $origins || $returnedDestinations !== $destinations) {
-            throw new ProviderRequestException(
+            throw new ProviderResponseException(
                 Provider::Here,
                 Service::RouteMatrix,
                 sprintf(
@@ -105,7 +106,7 @@ final class HereMatrixResponseMapper
         $values = $matrix[$field] ?? [];
 
         if (! is_array($values)) {
-            throw new ProviderRequestException(
+            throw new ProviderResponseException(
                 Provider::Here,
                 Service::RouteMatrix,
                 sprintf(
@@ -122,7 +123,7 @@ final class HereMatrixResponseMapper
         $values = array_values($values);
 
         if (count($values) !== $total) {
-            throw new ProviderRequestException(
+            throw new ProviderResponseException(
                 Provider::Here,
                 Service::RouteMatrix,
                 sprintf(
@@ -137,7 +138,7 @@ final class HereMatrixResponseMapper
 
         foreach ($values as $position => $value) {
             if (! is_numeric($value)) {
-                throw new ProviderRequestException(
+                throw new ProviderResponseException(
                     Provider::Here,
                     Service::RouteMatrix,
                     sprintf(
