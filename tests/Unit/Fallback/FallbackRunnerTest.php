@@ -7,8 +7,10 @@ use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
 use BeeDelivery\BeeMaps\Exceptions\MatrixTooLargeException;
 use BeeDelivery\BeeMaps\Exceptions\MissingCredentialsException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderAuthenticationException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRateLimitException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderUnavailableException;
 use BeeDelivery\BeeMaps\Exceptions\ServiceNotSupportedByProviderException;
 use BeeDelivery\BeeMaps\Fallback\FallbackReason;
@@ -133,13 +135,47 @@ final class FallbackRunnerTest extends TestCase
         }
     }
 
-    public function test_invalid_request_is_not_found_in_routing_and_optimization(): void
+    public function test_no_route_is_not_found_in_any_service(): void
     {
-        foreach ([Service::Routing, Service::RouteOptimization] as $service) {
-            $result = $this->runChain($service, ['here' => new InvalidRequestException('sem rota'), 'google' => 'ok-google']);
+        foreach ([Service::Routing, Service::RouteOptimization, Service::RouteMatrix, Service::Geocoding] as $service) {
+            $result = $this->runChain($service, ['here' => new NoRouteException('sem rota'), 'google' => 'ok-google']);
 
             $this->assertSame('ok-google', $result);
             $this->assertSame([FallbackReason::NotFound, null], $this->failures($this->onlyReport()));
+        }
+    }
+
+    public function test_plain_invalid_request_is_invalid_request_even_in_routing_and_optimization(): void
+    {
+        // Requisicao malformada nao e "sem rota": nao pode virar not_found e
+        // fazer o app concluir que o trajeto nao existe.
+        foreach ([Service::Routing, Service::RouteOptimization] as $service) {
+            $result = $this->runChain($service, ['here' => new InvalidRequestException('malformada'), 'google' => 'ok-google']);
+
+            $this->assertSame('ok-google', $result);
+            $this->assertSame([FallbackReason::InvalidRequest, null], $this->failures($this->onlyReport()));
+        }
+    }
+
+    public function test_a_broken_provider_response_is_an_error(): void
+    {
+        $broken = new ProviderResponseException(Provider::Here, Service::RouteOptimization, 'resposta quebrada', 200);
+
+        $result = $this->runChain(Service::RouteOptimization, ['here' => $broken, 'google' => 'ok-google']);
+
+        $this->assertSame('ok-google', $result);
+        $this->assertSame([FallbackReason::Error, null], $this->failures($this->onlyReport()));
+    }
+
+    public function test_a_broken_provider_response_outranks_a_later_no_route(): void
+    {
+        $broken = new ProviderResponseException(Provider::Here, Service::Routing, 'resposta quebrada', 200);
+
+        try {
+            $this->runChain(Service::Routing, ['here' => $broken, 'google' => new NoRouteException('sem rota')]);
+            $this->fail('Devia relancar a resposta quebrada.');
+        } catch (ProviderResponseException $caught) {
+            $this->assertSame($broken, $caught);
         }
     }
 
@@ -235,7 +271,7 @@ final class FallbackRunnerTest extends TestCase
         $error = $this->unavailable(Provider::Google);
 
         try {
-            $this->runChain(Service::Routing, ['here' => new InvalidRequestException('sem rota'), 'google' => $error]);
+            $this->runChain(Service::Routing, ['here' => new NoRouteException('sem rota'), 'google' => $error]);
             $this->fail('Devia relancar o erro.');
         } catch (ProviderUnavailableException $caught) {
             $this->assertSame($error, $caught);
@@ -259,7 +295,7 @@ final class FallbackRunnerTest extends TestCase
 
     public function test_not_found_by_exception_outranks_a_later_invalid_request(): void
     {
-        $noRoute = new InvalidRequestException('sem rota');
+        $noRoute = new NoRouteException('sem rota');
 
         try {
             $this->runChain(Service::Routing, ['here' => $noRoute, 'google' => MatrixTooLargeException::make(Provider::Google, 700, 625)]);
@@ -329,14 +365,14 @@ final class FallbackRunnerTest extends TestCase
 
     public function test_weak_result_outranks_a_later_not_found_by_exception(): void
     {
-        $result = $this->runChain(Service::Routing, ['here' => 'fraco', 'google' => new InvalidRequestException('sem rota')]);
+        $result = $this->runChain(Service::Routing, ['here' => 'fraco', 'google' => new NoRouteException('sem rota')]);
 
         $this->assertSame('fraco', $result);
     }
 
     public function test_first_not_found_by_value_wins_over_a_later_not_found_by_exception(): void
     {
-        $result = $this->runChain(Service::Routing, ['here' => 'vazio', 'google' => new InvalidRequestException('sem rota')]);
+        $result = $this->runChain(Service::Routing, ['here' => 'vazio', 'google' => new NoRouteException('sem rota')]);
 
         $this->assertSame('vazio', $result);
     }
@@ -434,7 +470,7 @@ final class FallbackRunnerTest extends TestCase
 
     public function test_exhausted_with_not_found_from_an_exception_rethrows_it(): void
     {
-        $noRoute = new InvalidRequestException('sem rota');
+        $noRoute = new NoRouteException('sem rota');
 
         try {
             $this->runChain(Service::Routing, [

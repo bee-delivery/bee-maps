@@ -5,7 +5,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Support;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntry;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntryCollection;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Support\Tsp\NearestNeighbourTour;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Duration;
@@ -164,7 +164,7 @@ final class NearestNeighbourTourTest extends TestCase
             new RouteMatrixEntry(1, 1, new Distance(0), new Duration(0), true),
         ];
 
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(NoRouteException::class);
         $this->expectExceptionMessageMatches('/sem rota|inalcanc/i');
 
         (new NearestNeighbourTour())->tour(
@@ -187,7 +187,7 @@ final class NearestNeighbourTourTest extends TestCase
             // O par (1, 2) — ultima parada -> fim — e justamente o que falta.
         ];
 
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(NoRouteException::class);
 
         (new NearestNeighbourTour())->tour(
             new RouteMatrixEntryCollection(...$entries),

@@ -25,6 +25,7 @@ use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderUnavailableException;
 use BeeDelivery\BeeMaps\Fallback\FallbackReason;
 use BeeDelivery\BeeMaps\Fallback\FallbackReport;
@@ -128,7 +129,7 @@ final class FallbackServicesTest extends TestCase
 
     public function test_routing_without_route_falls_back(): void
     {
-        $this->here->services->handlers['route'] = fn () => throw new InvalidRequestException('sem rota');
+        $this->here->services->handlers['route'] = fn () => throw new NoRouteException('sem rota');
         $this->google->services->handlers['route'] = fn () => self::route(1500);
 
         $route = $this->services()->routing()->route(new RouteRequest(self::point(), self::point()));
@@ -136,6 +137,16 @@ final class FallbackServicesTest extends TestCase
         $this->assertSame(1500, $route->distance->meters);
         $this->assertSame(Service::Routing, $this->reports[0]->service);
         $this->assertSame(FallbackReason::NotFound, $this->reports[0]->attempts[0]->failure);
+    }
+
+    public function test_routing_with_a_malformed_request_is_invalid_request(): void
+    {
+        $this->here->services->handlers['route'] = fn () => throw new InvalidRequestException('malformada');
+        $this->google->services->handlers['route'] = fn () => self::route(1500);
+
+        $this->services()->routing()->route(new RouteRequest(self::point(), self::point()));
+
+        $this->assertSame(FallbackReason::InvalidRequest, $this->reports[0]->attempts[0]->failure);
     }
 
     public function test_routing_with_provider_down_falls_back(): void
@@ -178,7 +189,7 @@ final class FallbackServicesTest extends TestCase
 
     public function test_optimization_without_solution_falls_back(): void
     {
-        $this->here->services->handlers['optimize'] = fn () => throw new InvalidRequestException('sem solucao');
+        $this->here->services->handlers['optimize'] = fn () => throw new NoRouteException('sem solucao');
         $this->google->services->handlers['optimize'] = fn () => new OptimizedWaypoints(
             [0],
             new Distance(100),
@@ -193,6 +204,7 @@ final class FallbackServicesTest extends TestCase
 
         $this->assertSame('google.routes', $result->strategy);
         $this->assertSame(Service::RouteOptimization, $this->reports[0]->service);
+        $this->assertSame(FallbackReason::NotFound, $this->reports[0]->attempts[0]->failure);
     }
 
     public function test_last_report_is_null_before_any_call_and_follows_the_latest_call(): void

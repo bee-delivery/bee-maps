@@ -7,8 +7,6 @@ use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\DTOs\Responses\OptimizedWaypoints;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereFindSequenceMapper;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
@@ -45,23 +43,12 @@ final class HereRouteOptimization implements RouteOptimization
             ),
         );
 
-        // O mapper lanca InvalidRequestException porque tambem serve ao contrato
-        // Routing, onde essa e a classe usada desde o Plano 2. Aqui o evento e
-        // outro: o provider respondeu 200 com corpo que nao descreve resposta
-        // usavel — o mesmo que o lado Google reporta como ProviderRequestException.
-        // Sem traduzir, `catch (ProviderRequestException)` pega o Google e deixa
-        // o HERE escapar, e o contrato deixa de ser o mesmo nos dois.
-        try {
-            $totals = $this->mapper->toTotals($response);
-            $order = $this->mapper->toOrder($response, count($request->intermediates));
-        } catch (InvalidRequestException $e) {
-            throw new ProviderRequestException(
-                Provider::Here,
-                Service::RouteOptimization,
-                $e->getMessage(),
-                200,
-            );
-        }
+        // Corpo 200 fora do contrato sai do mapper como ProviderResponseException
+        // (uma ProviderRequestException), a mesma familia que o lado Google usa:
+        // `catch (ProviderRequestException)` pega os dois. Sequencia ausente sai
+        // como NoRouteException (sem solucao), que a cadeia trata como not_found.
+        $totals = $this->mapper->toTotals($response);
+        $order = $this->mapper->toOrder($response, count($request->intermediates));
 
         return new OptimizedWaypoints(
             order: $order,

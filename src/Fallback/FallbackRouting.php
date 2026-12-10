@@ -10,8 +10,7 @@ use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\MapServiceFactory;
 
 /**
- * "Sem rota" chega como InvalidRequestException (contrato Routing), e o
- * runner ja a trata como not_found neste servico.
+ * "Sem rota" chega como NoRouteException, que o runner trata como not_found.
  */
 final class FallbackRouting implements Routing
 {

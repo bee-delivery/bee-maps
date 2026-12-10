@@ -3,8 +3,11 @@
 namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Here;
 
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
+use BeeDelivery\BeeMaps\Enums\Provider;
+use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Enums\TravelMode;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereFindSequenceMapper;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Tests\TestCase;
@@ -13,7 +16,7 @@ final class HereFindSequenceMapperTest extends TestCase
 {
     public function test_the_query_names_the_waypoints_the_way_the_api_expects(): void
     {
-        $query = (new HereFindSequenceMapper())->toQuery(
+        $query = (new HereFindSequenceMapper(Service::Routing))->toQuery(
             new Coordinates(50.10228, 8.69821),
             new Coordinates(50.09878, 8.68752),
             [new Coordinates(50.1001, 8.69), new Coordinates(50.10063, 8.6915)],
@@ -33,7 +36,7 @@ final class HereFindSequenceMapperTest extends TestCase
 
     public function test_the_sent_ids_match_the_ids_the_response_echoes(): void
     {
-        $mapper = new HereFindSequenceMapper();
+        $mapper = new HereFindSequenceMapper(Service::Routing);
 
         $query = $mapper->toQuery(
             new Coordinates(50.10228, 8.69821),
@@ -61,12 +64,12 @@ final class HereFindSequenceMapperTest extends TestCase
 
     public function test_an_incomplete_order_throws_instead_of_returning_a_partial_list(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/sequencia|ordem/i');
 
         // Ids que o HERE nao ecoou como destinationN: sem validacao isto voltava
         // [] e os waypoints desapareciam silenciosamente da rota.
-        (new HereFindSequenceMapper())->toOrder(['results' => [['waypoints' => [
+        (new HereFindSequenceMapper(Service::Routing))->toOrder(['results' => [['waypoints' => [
             ['id' => 'Waypoint0', 'sequence' => 0],
             ['id' => 'Waypoint1', 'sequence' => 1],
         ]]]], 2);
@@ -74,11 +77,11 @@ final class HereFindSequenceMapperTest extends TestCase
 
     public function test_an_out_of_range_index_throws_a_typed_exception(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
         // Antes: devolvia [4, 0] e o request mapper estourava com
         // "Call to a member function toString() on null", fora do contrato.
-        (new HereFindSequenceMapper())->toOrder(['results' => [['waypoints' => [
+        (new HereFindSequenceMapper(Service::Routing))->toOrder(['results' => [['waypoints' => [
             ['id' => 'destination5', 'sequence' => 1],
             ['id' => 'destination1', 'sequence' => 2],
         ]]]], 2);
@@ -86,9 +89,9 @@ final class HereFindSequenceMapperTest extends TestCase
 
     public function test_a_repeated_index_throws_a_typed_exception(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
-        (new HereFindSequenceMapper())->toOrder(['results' => [['waypoints' => [
+        (new HereFindSequenceMapper(Service::Routing))->toOrder(['results' => [['waypoints' => [
             ['id' => 'destination1', 'sequence' => 1],
             ['id' => 'destination1', 'sequence' => 2],
         ]]]], 2);
@@ -100,21 +103,21 @@ final class HereFindSequenceMapperTest extends TestCase
 
         // destination2 veio antes de destination1: em indices 0-based do array
         // de intermediarios, isso e [1, 0].
-        $this->assertSame([1, 0], (new HereFindSequenceMapper())->toOrder($response, 2));
+        $this->assertSame([1, 0], (new HereFindSequenceMapper(Service::Routing))->toOrder($response, 2));
     }
 
-    public function test_a_response_without_a_result_becomes_a_typed_exception(): void
+    public function test_a_response_without_a_sequence_is_no_route(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(NoRouteException::class);
 
-        (new HereFindSequenceMapper())->toOrder(['results' => []], 2);
+        (new HereFindSequenceMapper(Service::Routing))->toOrder(['results' => []], 2);
     }
 
     public function test_the_distance_objective_becomes_improveFor(): void
     {
         // Medido ao vivo em 22/09: improveFor aceita 'time' e 'distance', e o
         // default da API e 'time'. Valor invalido responde 400.
-        $query = (new HereFindSequenceMapper())->toQuery(
+        $query = (new HereFindSequenceMapper(Service::Routing))->toQuery(
             new Coordinates(-23.5615, -46.6562),
             new Coordinates(-23.598, -46.686),
             [new Coordinates(-23.5505, -46.6333)],
@@ -131,7 +134,7 @@ final class HereFindSequenceMapperTest extends TestCase
 
     public function test_the_time_objective_becomes_improveFor(): void
     {
-        $query = (new HereFindSequenceMapper())->toQuery(
+        $query = (new HereFindSequenceMapper(Service::Routing))->toQuery(
             new Coordinates(-23.5615, -46.6562),
             new Coordinates(-23.598, -46.686),
             [new Coordinates(-23.5505, -46.6333)],
@@ -147,7 +150,7 @@ final class HereFindSequenceMapperTest extends TestCase
     {
         // Medido ao vivo: o findsequence2 aceita requisicao sem `end` e responde
         // 200. Tour aberto e nativo no HERE — nada de emular ciclo e descontar.
-        $query = (new HereFindSequenceMapper())->toQuery(
+        $query = (new HereFindSequenceMapper(Service::Routing))->toQuery(
             new Coordinates(-23.5615, -46.6562),
             null,
             [new Coordinates(-23.5505, -46.6333)],
@@ -163,7 +166,7 @@ final class HereFindSequenceMapperTest extends TestCase
     {
         // O contrato Routing nao tem objetivo. Mandar improveFor ali mudaria o
         // comportamento do HereRouting, que este refactor nao pode tocar.
-        $query = (new HereFindSequenceMapper())->toQuery(
+        $query = (new HereFindSequenceMapper(Service::Routing))->toQuery(
             new Coordinates(-23.5615, -46.6562),
             new Coordinates(-23.598, -46.686),
             [new Coordinates(-23.5505, -46.6333)],
@@ -181,7 +184,7 @@ final class HereFindSequenceMapperTest extends TestCase
             true,
         );
 
-        $totals = (new HereFindSequenceMapper())->toTotals($response);
+        $totals = (new HereFindSequenceMapper(Service::RouteOptimization))->toTotals($response);
 
         $this->assertSame(23787, $totals['distance']);
         $this->assertSame(3058, $totals['duration']);
@@ -191,8 +194,23 @@ final class HereFindSequenceMapperTest extends TestCase
     {
         // O HERE manda distance e time explicitos — ausencia aqui e falha de
         // verdade, nao omissao de valor zero como no proto3 do Google.
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
-        (new HereFindSequenceMapper())->toTotals(['results' => [['waypoints' => []]]]);
+        (new HereFindSequenceMapper(Service::RouteOptimization))->toTotals(['results' => [['waypoints' => []]]]);
+    }
+
+    public function test_a_broken_response_carries_the_provider_and_the_service_of_the_mapper(): void
+    {
+        try {
+            (new HereFindSequenceMapper(Service::RouteOptimization))->toOrder(['results' => [['waypoints' => [
+                ['id' => 'destination1', 'sequence' => 1],
+                ['id' => 'destination1', 'sequence' => 2],
+            ]]]], 2);
+            $this->fail('Devia lancar ProviderResponseException.');
+        } catch (ProviderResponseException $e) {
+            $this->assertSame(Provider::Here, $e->provider());
+            $this->assertSame(Service::RouteOptimization, $e->service());
+            $this->assertSame(200, $e->httpStatus());
+        }
     }
 }

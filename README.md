@@ -382,13 +382,17 @@ Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`.
 
 | Situação | Motivo (`FallbackReason`) |
 |---|---|
-| coleção vazia (geocode, reverso, autocomplete, busca), rota ou otimização sem solução, matriz sem nenhuma célula alcançável | `not_found` |
+| coleção vazia (geocode, reverso, autocomplete, busca), `NoRouteException` (rota ou otimização sem solução), matriz sem nenhuma célula alcançável | `not_found` |
 | geocode com o melhor `matchScore` abaixo de `minGeocodeMatchScore` | `weak_match` |
-| `InvalidRequestException` fora de rota e otimização (inclui `MatrixTooLargeException` e `PlaceReferenceProviderMismatchException`) | `invalid_request` |
-| `ProviderUnavailableException`, `ProviderRateLimitException` e demais `ProviderRequestException` | `error` |
+| `InvalidRequestException` que não é `NoRouteException`, em qualquer serviço (inclui `MatrixTooLargeException` e `PlaceReferenceProviderMismatchException`) | `invalid_request` |
+| `ProviderUnavailableException`, `ProviderRateLimitException`, `ProviderResponseException` e demais `ProviderRequestException` | `error` |
 | `ConfigurationException` (credencial, provedor não registrado, serviço não suportado) e `ProviderAuthenticationException` | `config_error` |
 
-**Rota e otimização:** nesses dois serviços a `InvalidRequestException` significa "sem rota" e conta como `not_found`. `MatrixTooLargeException` é `invalid_request` em todos os serviços.
+**Sem rota, requisição malformada e resposta quebrada são coisas diferentes:**
+
+- `NoRouteException`: o provedor respondeu e não há rota (ou solução de otimização) entre os pontos. Conta como `not_found`. É **subclasse de `InvalidRequestException`**, então um `catch (InvalidRequestException)` que já existia no app continua pegando.
+- `InvalidRequestException` (as outras): a requisição é malformada ou foi recusada (ex.: `MatrixTooLargeException`). Conta como `invalid_request`, também em rota e otimização.
+- `ProviderResponseException`: o provedor respondeu 200 com um corpo fora do contrato (ex.: o findsequence do HERE devolveu ordem incompleta). É uma `ProviderRequestException` e conta como `error`. Não passa pelo retry HTTP, porque é lançada depois da resposta.
 
 **Quando ninguém serve**, a chamada devolve ou lança, nesta ordem de prioridade:
 
@@ -456,12 +460,14 @@ BEE_MAPS_HERE_PARTIAL_THRESHOLD=1.0
 | `ServiceNotSupportedByProviderException` | provedor não implementa aquele serviço |
 | `MissingCredentialsException` | chave de API ausente no config |
 | `InvalidRequestException` | entrada inválida (coordenada fora de faixa, código de país desconhecido) |
+| `NoRouteException` | o provedor não tem rota (ou solução de otimização) entre os pontos; subclasse de `InvalidRequestException` |
+| `ProviderResponseException` | o provedor respondeu 200 com corpo fora do contrato; subclasse de `ProviderRequestException` |
 | `PlaceReferenceProviderMismatchException` | referência de lugar de outro provedor |
 | `ProviderAuthenticationException` | 401 / 403 |
 | `ProviderRateLimitException` | 429 |
 | `ProviderUnavailableException` | 5xx ou timeout |
 
-Todas descendem de `BeeMapsException`, e as três últimas expõem `provider()`, `service()`, `httpStatus()` e `providerCode()`.
+Todas descendem de `BeeMapsException`. `ProviderResponseException` e as três últimas expõem `provider()`, `service()`, `httpStatus()` e `providerCode()`.
 
 **Nenhum resultado não é erro.** Buscas devolvem coleção vazia; `lookup()` devolve `null`. Quem decide se isso é um problema é o seu caso de uso.
 

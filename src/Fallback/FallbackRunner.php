@@ -7,6 +7,7 @@ use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\ConfigurationException;
 use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
 use BeeDelivery\BeeMaps\Exceptions\MatrixTooLargeException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderAuthenticationException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
 use Closure;
@@ -18,12 +19,6 @@ use Throwable;
  */
 final class FallbackRunner
 {
-    /**
-     * Servicos em que InvalidRequestException significa "sem rota/sem solucao"
-     * (contratos Routing e RouteOptimization), e nao requisicao malformada.
-     */
-    private const NOT_FOUND_BY_EXCEPTION = [Service::Routing, Service::RouteOptimization];
-
     private ?FallbackReport $lastReport = null;
 
     private readonly ?Closure $onReport;
@@ -69,7 +64,7 @@ final class FallbackRunner
             try {
                 $result = $call($provider);
             } catch (Throwable $exception) {
-                $reason = $this->classify($service, $exception);
+                $reason = $this->classify($exception);
 
                 if ($reason === null) {
                     throw $exception;
@@ -144,15 +139,17 @@ final class FallbackRunner
     }
 
     /**
-     * Null = excecao desconhecida, que nao e engolida.
+     * Null = excecao desconhecida, que nao e engolida. So a NoRouteException
+     * conta como not_found: requisicao malformada (InvalidRequestException) e
+     * resposta quebrada (ProviderResponseException, uma ProviderRequestException)
+     * nao dizem que a rota nao existe.
      */
-    private function classify(Service $service, Throwable $exception): ?FallbackReason
+    private function classify(Throwable $exception): ?FallbackReason
     {
         return match (true) {
-            $exception instanceof MatrixTooLargeException => FallbackReason::InvalidRequest,
-            $exception instanceof InvalidRequestException => in_array($service, self::NOT_FOUND_BY_EXCEPTION, true)
-                ? FallbackReason::NotFound
-                : FallbackReason::InvalidRequest,
+            $exception instanceof NoRouteException => FallbackReason::NotFound,
+            $exception instanceof MatrixTooLargeException,
+            $exception instanceof InvalidRequestException => FallbackReason::InvalidRequest,
             $exception instanceof ConfigurationException,
             $exception instanceof ProviderAuthenticationException => FallbackReason::ConfigError,
             $exception instanceof ProviderRequestException => FallbackReason::Error,

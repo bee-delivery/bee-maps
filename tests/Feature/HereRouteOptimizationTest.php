@@ -6,7 +6,9 @@ use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\MapServiceFactory;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Tests\TestCase;
@@ -119,7 +121,7 @@ final class HereRouteOptimizationTest extends TestCase
             'time' => '100',
         ]]], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/2 de 3/');
 
         $this->app->make(MapServiceFactory::class)
@@ -140,6 +142,37 @@ final class HereRouteOptimizationTest extends TestCase
         ]]], 200)]);
 
         $this->expectException(ProviderRequestException::class);
+
+        $this->app->make(MapServiceFactory::class)
+            ->routeOptimization(Provider::Here)
+            ->optimize($this->request(new Coordinates(-23.598, -46.686), OptimizationObjective::MinDistance));
+    }
+
+    public function test_a_broken_response_keeps_provider_service_and_status(): void
+    {
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => []], 200)]);
+
+        try {
+            $this->app->make(MapServiceFactory::class)
+                ->routeOptimization(Provider::Here)
+                ->optimize($this->request(new Coordinates(-23.598, -46.686), OptimizationObjective::MinDistance));
+
+            $this->fail('Devia lancar ProviderResponseException.');
+        } catch (ProviderResponseException $e) {
+            $this->assertSame(Service::RouteOptimization, $e->service());
+            $this->assertSame(200, $e->httpStatus());
+        }
+    }
+
+    public function test_totals_without_a_sequence_is_no_solution(): void
+    {
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => [[
+            'waypoints' => [],
+            'distance' => '1000',
+            'time' => '100',
+        ]]], 200)]);
+
+        $this->expectException(NoRouteException::class);
 
         $this->app->make(MapServiceFactory::class)
             ->routeOptimization(Provider::Here)

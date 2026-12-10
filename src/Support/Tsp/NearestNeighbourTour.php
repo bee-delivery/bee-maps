@@ -5,7 +5,7 @@ namespace BeeDelivery\BeeMaps\Support\Tsp;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntry;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteMatrixEntryCollection;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Duration;
 
@@ -27,7 +27,7 @@ final class NearestNeighbourTour
      *                     ser igual a $origin: e assim que "volta ao ponto de
      *                     partida" se expressa.
      *
-     * @throws InvalidRequestException quando nao ha como avancar ou a perna final
+     * @throws NoRouteException quando nao ha como avancar ou a perna final
      *         nao existe na matriz
      */
     public function tour(
@@ -64,7 +64,7 @@ final class NearestNeighbourTour
 
             // Fabricar 0 aqui inventaria distancia. Medida ausente e erro.
             if ($leg === null || ! $leg->reachable) {
-                throw new InvalidRequestException(sprintf(
+                throw new NoRouteException(sprintf(
                     'A matriz nao traz rota entre o ponto %d e o destino %d; '
                     . 'somar zero inventaria a perna final.',
                     $current,
@@ -132,7 +132,7 @@ final class NearestNeighbourTour
             }
         }
 
-        return $chosen ?? throw new InvalidRequestException(sprintf(
+        return $chosen ?? throw new NoRouteException(sprintf(
             'Nenhum dos %d pontos restantes e alcancavel a partir do ponto %d; '
             . 'ordem que atravessa trecho sem rota e pior que erro.',
             count($pending),
