@@ -7,7 +7,8 @@ use BeeDelivery\BeeMaps\DTOs\Requests\RouteRequest;
 use BeeDelivery\BeeMaps\DTOs\Responses\OptimizedWaypoints;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteRequestMapper;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
@@ -62,8 +63,12 @@ final class RoutesStrategy implements OptimizationStrategy
 
         $first = $response['routes'][0] ?? null;
 
+        // Mesmo endpoint do Routing (computeRoutes): lista de rotas vazia ou
+        // ausente (proto3 omite lista vazia) e "nenhuma rota encontrada" na doc
+        // do Google. Sem solucao, nao corpo quebrado: NoRouteException, como no
+        // GoogleRouteResponseMapper e no findsequence do HERE.
         if (! is_array($first)) {
-            throw $this->error('O Google nao devolveu rota para os pontos informados.');
+            throw new NoRouteException('O Google nao devolveu rota para os pontos informados.');
         }
 
         $order = WaypointOrder::validate(
@@ -120,8 +125,8 @@ final class RoutesStrategy implements OptimizationStrategy
         };
     }
 
-    private function error(string $message): ProviderRequestException
+    private function error(string $message): ProviderResponseException
     {
-        return new ProviderRequestException(Provider::Google, Service::RouteOptimization, $message, 200);
+        return new ProviderResponseException(Provider::Google, Service::RouteOptimization, $message, 200);
     }
 }

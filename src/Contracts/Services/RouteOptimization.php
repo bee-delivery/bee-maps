@@ -15,10 +15,12 @@ interface RouteOptimization
      * enviados: ordem parcial nunca e devolvida, porque o chamador a usa para
      * reordenar a propria lista e um buraco apagaria paradas em silencio.
      *
-     * @throws \BeeDelivery\BeeMaps\Exceptions\InvalidRequestException
-     *         quando o provider nao consegue ordenar os pontos informados
+     * @throws \BeeDelivery\BeeMaps\Exceptions\NoRouteException
+     *         quando o provider nao consegue ordenar os pontos informados (sem
+     *         solucao; subclasse de InvalidRequestException)
      * @throws \BeeDelivery\BeeMaps\Exceptions\ProviderRequestException
-     *         quando a resposta nao descreve uma ordem completa e valida
+     *         quando a resposta nao descreve uma ordem completa e valida (nos
+     *         dois provedores, a subclasse ProviderResponseException)
      */
     public function optimize(OptimizeWaypointsRequest $request): OptimizedWaypoints;
 }

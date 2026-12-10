@@ -58,6 +58,15 @@ jobs:
         if: matrix.laravel == '10' || matrix.laravel == '11'
         run: composer config --json policy.advisories.ignore '["laravel/framework"]'
 
+      # Mesmo caso no Carbon: o Laravel 10 exige o nesbot/carbon ^2, e desde
+      # 10/12/2026 ha advisory aberto cobrindo toda a linha 2.x
+      # (PKSA-f7y1-63y2-26n7, PKSA-4m8w-st5d-6d84, PKSA-csyb-yc4p-mnbs). O
+      # Laravel 11 em diante aceita o Carbon 3, entao a excecao fica so nesta
+      # perna.
+      - name: Allow Carbon 2 on the Laravel 10 leg
+        if: matrix.laravel == '10'
+        run: composer config --json policy.advisories.ignore '["laravel/framework", "nesbot/carbon"]'
+
       - name: Install dependencies
         run: |
           composer require --dev "orchestra/testbench:${{ matrix.testbench }}" --no-update

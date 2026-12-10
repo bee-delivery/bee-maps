@@ -4,7 +4,7 @@ namespace BeeDelivery\BeeMaps\Providers\Here\Mappers;
 
 use BeeDelivery\BeeMaps\DTOs\Responses\Route;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteLeg;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Support\Polyline\HereFlexiblePolylineDecoder;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
@@ -34,7 +34,7 @@ final class HereRouteResponseMapper
         $sections = $routes[0]['sections'] ?? null;
 
         if ($sections === null || $sections === []) {
-            throw new InvalidRequestException('O HERE nao devolveu rota para os pontos informados.');
+            throw new NoRouteException('O HERE nao devolveu rota para os pontos informados.');
         }
 
         return $this->route($sections, $includeLegs, $optimizedOrder, $askedForAlternatives

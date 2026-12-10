@@ -4,7 +4,7 @@ namespace BeeDelivery\BeeMaps\Providers\Google\Mappers;
 
 use BeeDelivery\BeeMaps\DTOs\Responses\Route;
 use BeeDelivery\BeeMaps\DTOs\Responses\RouteLeg;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Support\Polyline\GoogleEncodedPolylineDecoder;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
@@ -41,7 +41,7 @@ final class GoogleRouteResponseMapper
         $route = $routes[0] ?? null;
 
         if ($route === null) {
-            throw new InvalidRequestException('O Google nao devolveu rota para os pontos informados.');
+            throw new NoRouteException('O Google nao devolveu rota para os pontos informados.');
         }
 
         return new Route(

@@ -6,7 +6,9 @@ use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\MapServiceFactory;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Tests\TestCase;
@@ -86,12 +88,11 @@ final class HereRouteOptimizationTest extends TestCase
         });
     }
 
-    public function test_an_unusable_response_becomes_a_provider_exception(): void
+    public function test_empty_results_is_no_solution(): void
     {
-        // Mesmo evento do lado Google: 200 com corpo que nao descreve resposta
-        // usavel. Tem que ser a MESMA classe de excecao nos dois, senao quem
-        // escreve `catch (ProviderRequestException)` pega um provider e deixa o
-        // outro escapar.
+        // Mesmo corpo vazio que o HereRouting trata como sem rota: aqui tambem
+        // e NoRouteException (not_found na cadeia), nao resposta quebrada. O
+        // lado Google faz o mesmo com rotas vazias (ParidadeRouteOptimizationTest).
         Http::fake(['wps.hereapi.com/*' => Http::response(['results' => []], 200)]);
 
         try {
@@ -100,9 +101,8 @@ final class HereRouteOptimizationTest extends TestCase
                 ->optimize($this->request(new Coordinates(-23.598, -46.686), OptimizationObjective::MinDistance));
 
             $this->fail('resposta sem resultado devia ter lancado');
-        } catch (ProviderRequestException $e) {
-            $this->assertSame(Provider::Here, $e->provider());
-            $this->assertSame(Service::RouteOptimization, $e->service());
+        } catch (NoRouteException $e) {
+            $this->assertStringContainsString('sequencia', $e->getMessage());
         }
     }
 
@@ -119,7 +119,7 @@ final class HereRouteOptimizationTest extends TestCase
             'time' => '100',
         ]]], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/2 de 3/');
 
         $this->app->make(MapServiceFactory::class)
@@ -139,7 +139,47 @@ final class HereRouteOptimizationTest extends TestCase
             ],
         ]]], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
+
+        $this->app->make(MapServiceFactory::class)
+            ->routeOptimization(Provider::Here)
+            ->optimize($this->request(new Coordinates(-23.598, -46.686), OptimizationObjective::MinDistance));
+    }
+
+    public function test_a_broken_response_keeps_provider_service_and_status(): void
+    {
+        // Sequencia completa, sem os totais: corpo fora do contrato.
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => [[
+            'waypoints' => [
+                ['id' => 'start', 'sequence' => 0],
+                ['id' => 'destination1', 'sequence' => 1],
+                ['id' => 'destination2', 'sequence' => 2],
+                ['id' => 'destination3', 'sequence' => 3],
+                ['id' => 'end', 'sequence' => 4],
+            ],
+        ]]], 200)]);
+
+        try {
+            $this->app->make(MapServiceFactory::class)
+                ->routeOptimization(Provider::Here)
+                ->optimize($this->request(new Coordinates(-23.598, -46.686), OptimizationObjective::MinDistance));
+
+            $this->fail('Devia lancar ProviderResponseException.');
+        } catch (ProviderResponseException $e) {
+            $this->assertSame(Service::RouteOptimization, $e->service());
+            $this->assertSame(200, $e->httpStatus());
+        }
+    }
+
+    public function test_totals_without_a_sequence_is_no_solution(): void
+    {
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => [[
+            'waypoints' => [],
+            'distance' => '1000',
+            'time' => '100',
+        ]]], 200)]);
+
+        $this->expectException(NoRouteException::class);
 
         $this->app->make(MapServiceFactory::class)
             ->routeOptimization(Provider::Here)

@@ -312,7 +312,7 @@ new OptimizeWaypointsRequest($origem, $origem, $paradas);
 new OptimizeWaypointsRequest($origem, null, $paradas);
 ```
 
-**`$order` nunca contém origem nem destino** — são pontos fixos, não resultado da otimização. E nunca vem parcial: uma ordem com buraco apagaria paradas no `array_map` acima, então índice repetido, fora de faixa ou contagem errada viram `ProviderRequestException`.
+**`$order` nunca contém origem nem destino** — são pontos fixos, não resultado da otimização. E nunca vem parcial: uma ordem com buraco apagaria paradas no `array_map` acima, então índice repetido, fora de faixa ou contagem errada viram `ProviderResponseException` (subclasse de `ProviderRequestException`).
 
 ### Objetivo e estratégia
 
@@ -356,6 +356,79 @@ BEE_MAPS_GOOGLE_RO_CLIENT_EMAIL=
 
 Pedir `fleet_routing` sem o pacote instalado lança `ConfigurationException` dizendo o comando **e** que o default `matrix_tsp` não precisa dele. Credencial incompleta lança `MissingCredentialsException` nomeando a chave que falta.
 
+## Cadeia de provedores e fallback
+
+`withFallback()` executa qualquer serviço numa cadeia ordenada: cada provedor é tentado em ordem até um servir.
+
+```php
+use BeeDelivery\BeeMaps\Enums\Provider;
+use BeeDelivery\BeeMaps\Facades\BeeMaps;
+use BeeDelivery\BeeMaps\Fallback\FallbackPolicy;
+use BeeDelivery\BeeMaps\Fallback\FallbackReport;
+use BeeDelivery\BeeMaps\Fallback\ProviderChain;
+
+$results = BeeMaps::withFallback(
+    ProviderChain::of(Provider::Here, Provider::Google),
+    new FallbackPolicy(minGeocodeMatchScore: 0.8), // a política é opcional; minGeocodeMatchScore: null desliga o weak_match
+    function (FallbackReport $report) {
+        // toda chamada: quem respondeu, cada tentativa e o motivo da falha
+    },
+)->geocoding()->geocode('Avenida Paulista, 1000');
+```
+
+Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`...), então o resultado é consumido como sempre.
+
+**O que passa ao próximo provedor:**
+
+| Situação | Motivo (`FallbackReason`) |
+|---|---|
+| coleção vazia (geocode, reverso, autocomplete, busca), `NoRouteException` (rota ou otimização sem solução), matriz sem nenhuma célula alcançável | `not_found` |
+| geocode com o melhor `matchScore` abaixo de `minGeocodeMatchScore` | `weak_match` |
+| `InvalidRequestException` que não é `NoRouteException`, em qualquer serviço (inclui `MatrixTooLargeException` e `PlaceReferenceProviderMismatchException`) | `invalid_request` |
+| `ProviderUnavailableException`, `ProviderRateLimitException`, `ProviderResponseException` e demais `ProviderRequestException` | `error` |
+| `ConfigurationException` (credencial, provedor não registrado, serviço não suportado) e `ProviderAuthenticationException` | `config_error` |
+
+**Sem rota, requisição malformada e resposta quebrada são coisas diferentes:**
+
+- `NoRouteException`: o provedor respondeu e não há rota (ou solução de otimização) entre os pontos. Conta como `not_found`. É **subclasse de `InvalidRequestException`**, então um `catch (InvalidRequestException)` que já existia no app continua pegando.
+- `InvalidRequestException` (as outras): a requisição é malformada ou foi recusada (ex.: `MatrixTooLargeException`). Conta como `invalid_request`, também em rota e otimização.
+- `ProviderResponseException`: o provedor respondeu 200 com um corpo fora do contrato (ex.: ordem de otimização incompleta, pernas a menos, matriz incompleta ou com par duplicado). É uma `ProviderRequestException` e conta como `error`. Não passa pelo retry HTTP, porque é lançada depois da resposta.
+
+**Quando ninguém serve**, a chamada devolve ou lança, nesta ordem de prioridade:
+
+1. o resultado fraco (`weak_match`); havendo mais de um, o de **maior score** (no geocode, o maior `matchScore` da coleção, a mesma métrica comparada com `minGeocodeMatchScore`). Empate ou score ausente mantém o primeiro. `FallbackReport::$weakResultFrom` é o provedor desse resultado;
+2. a primeira falha do provedor (`error`): 5xx, timeout ou erro de conexão, 429, os outros 4xx que não são de credencial (401 e 403 contam como `config_error`) e `ProviderResponseException` (corpo 200 fora do contrato);
+3. o primeiro `not_found` (a coleção vazia, ou a exceção de sem rota);
+4. a primeira `invalid_request`;
+5. o primeiro `config_error`.
+
+Dentro de cada degrau vale sempre **o primeiro na ordem da cadeia**, nunca o último provedor tentado. Dois exemplos:
+
+- Cadeia `[Here, Google]`, HERE responde 503 e o Google está sem `api_key`: sobe a `ProviderUnavailableException` do HERE, e não a `MissingCredentialsException` do Google. O app vê a queda, que é transitória; a falta de credencial do reserva chega no relatório como `config_error`.
+- Cadeia `[Google, Here]`, Google responde 503 e o HERE devolve vazio: sobe a `ProviderUnavailableException` do Google, e não a coleção vazia. Devolver vazio faria o app concluir que o endereço não existe, quando na verdade o provedor principal caiu.
+
+**O Google não devolve `matchScore`.** Na prática, `weak_match` só acontece com o HERE.
+
+**Bug não é falha de provedor.** Uma exceção que não é do bee-maps é relançada na hora, sem relatório.
+
+**`lookup()` não segue a cadeia:** a `PlaceReference` só vale no provedor que a emitiu, então o lookup vai direto a ele. Nas sugestões do autocomplete feito por cadeia, cada `PlaceReference` já traz o provedor que respondeu.
+
+**Métricas:** cada tentativa dispara o seu `MapRequestCompleted`, inclusive a que falhou.
+
+**O pacote não loga nem captura o `onReport`:** um `config_error` chega ao relatório com a exceção em `FallbackAttempt::$exception`, e cabe ao app logar. O callback não deve lançar exceção. Ele serve para contadores e logs.
+
+**`lastReport()`:** para ler o relatório da última chamada sem callback. Vale `null` antes da primeira chamada e depois de uma chamada que terminou em bug (exceção que não é do bee-maps).
+
+- O relatório é **da instância** devolvida por `withFallback()`, não de cada serviço: `geocoding()`, `routing()` etc. dessa instância compartilham o mesmo, e vale a última chamada concluída, qualquer que seja o serviço.
+- Uma chamada de mapas feita na mesma instância **de dentro do `onReport`** não sobrescreve o relatório: depois que a chamada externa termina, `lastReport()` é o dela.
+- Em uso concorrente ou com a instância reaproveitada entre requisições (Octane, singletons, workers), crie uma instância por chamada com `withFallback()`. Senão uma chamada lê o relatório da outra.
+
+```php
+$services = BeeMaps::withFallback(ProviderChain::of(Provider::Here, Provider::Google));
+$services->geocoding()->geocode('Avenida Paulista, 1000');
+$answeredBy = $services->lastReport()?->answeredBy;
+```
+
 ## Códigos de país
 
 O pacote aceita ISO 3166-1 **alpha-2** (`BR`) ou **alpha-3** (`BRA`) e converte para o formato que cada API exige — o Google quer alpha-2, o HERE quer alpha-3. Um código inválido lança `InvalidRequestException` em vez de produzir um filtro que a API ignora em silêncio.
@@ -391,14 +464,18 @@ BEE_MAPS_HERE_PARTIAL_THRESHOLD=1.0
 | `ServiceNotSupportedByProviderException` | provedor não implementa aquele serviço |
 | `MissingCredentialsException` | chave de API ausente no config |
 | `InvalidRequestException` | entrada inválida (coordenada fora de faixa, código de país desconhecido) |
+| `NoRouteException` | o provedor não tem rota (ou solução de otimização) entre os pontos; subclasse de `InvalidRequestException` |
+| `ProviderResponseException` | o provedor respondeu 200 com corpo fora do contrato; subclasse de `ProviderRequestException` |
 | `PlaceReferenceProviderMismatchException` | referência de lugar de outro provedor |
 | `ProviderAuthenticationException` | 401 / 403 |
 | `ProviderRateLimitException` | 429 |
 | `ProviderUnavailableException` | 5xx ou timeout |
 
-Todas descendem de `BeeMapsException`, e as três últimas expõem `provider()`, `service()`, `httpStatus()` e `providerCode()`.
+Todas descendem de `BeeMapsException`. `ProviderResponseException` e as três últimas expõem `provider()`, `service()`, `httpStatus()` e `providerCode()`.
 
 **Nenhum resultado não é erro.** Buscas devolvem coleção vazia; `lookup()` devolve `null`. Quem decide se isso é um problema é o seu caso de uso.
+
+Com `withFallback()`, estas exceções também decidem se a chamada passa ao próximo provedor da cadeia (inclusive `InvalidRequestException`). Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
 
 **Credenciais não vazam para o log.** Mensagens de erro de conexão do cURL incluem a URL completa, e o HERE envia a chave na query string. O pacote redige esses valores (`apiKey=[REDACTED]`) antes de construir a exceção, e não encadeia a exceção original — que carregaria a mensagem crua para o seu rastreador de erros.
 
@@ -538,8 +615,9 @@ Um valor malformado em qualquer uma das duas é `ConfigurationException`, não `
   job e não cabe dentro de uma request HTTP.
 - **Matriz incompleta é erro, não resultado parcial.** Se o provider interromper o cálculo
   no meio (o `computeRouteMatrix` do Google faz isso com HTTP 200, anexando o erro ao
-  final do stream) ou responder sem a matriz, o pacote lança `ProviderRequestException`
-  em vez de devolver uma coleção com buracos.
+  final do stream) ou responder sem a matriz, o pacote lança `ProviderResponseException`
+  em vez de devolver uma coleção com buracos. O erro que o Google anexa ao stream sai como
+  `ProviderRequestException` (a classe-pai), com o código do provedor em `providerCode()`.
 
 **Sobre a otimização de paradas:**
 
@@ -558,6 +636,16 @@ Um valor malformado em qualquer uma das duas é `ConfigurationException`, não `
   recusar quebraria quem itera sobre pedidos e às vezes encontra um de uma parada só.
 
 **A suíte não roda contra Laravel 10.** O `orchestra/testbench ^8.0` só casa com versões pontuais do Laravel 10 bloqueadas por advisories de segurança. Isso afeta só o desenvolvimento do pacote — **consumidores em Laravel 10 instalam normalmente** (verificado por resolução do Composer com plataforma forçada).
+
+## Atualizando para a 0.7
+
+Mudanças que afetam quem usa o pacote direto, mesmo sem `withFallback()`:
+
+- **HERE, rota otimizada com corpo quebrado.** No `Routing` com `optimizeIntermediates`, um findsequence que volta com ordem incompleta, waypoint repetido ou fora da faixa era `InvalidRequestException` e agora é `ProviderResponseException`. Um `catch (InvalidRequestException)` em volta de `route()` **deixa de pegar** esse caso; capture `ProviderRequestException` também.
+- **Otimização sem solução é `NoRouteException`, nos dois provedores.** `routes` vazio no `computeRoutes` do Google, `results` vazio ou sem waypoints no findsequence do HERE e parada em `skippedShipments` no Fleet Routing. É subclasse de `InvalidRequestException`. Antes esses casos eram `ProviderRequestException`, então um `catch (ProviderRequestException)` em volta de `optimize()` **deixa de pegar** a otimização sem solução.
+- **Corpo 200 fora do contrato é `ProviderResponseException`** (ordem incompleta ou repetida, pernas a menos, matriz incompleta, par duplicado ou fora da faixa, HERE sem `matrix`). É subclasse de `ProviderRequestException`, então os `catch` existentes continuam pegando.
+- **`HereFindSequenceMapper` exige o `Service` no construtor.** É `@internal`; só afeta quem o instancia direto.
+- **Cadeia esgotada (`withFallback()`).** A prioridade passou a ser fraco, `error`, `not_found`, `invalid_request` e `config_error`, e sobe **a primeira exceção de cada categoria** na ordem da cadeia, não a do último provedor tentado. Onde antes vinha coleção vazia ou `NoRouteException`, pode vir a exceção de um provedor que caiu. Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
 
 ## Atualizando o pacote
 

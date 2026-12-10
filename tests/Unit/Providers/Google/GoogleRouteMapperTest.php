@@ -4,7 +4,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Google;
 
 use BeeDelivery\BeeMaps\DTOs\Requests\RouteRequest;
 use BeeDelivery\BeeMaps\Enums\TravelMode;
-use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteRequestMapper;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteResponseMapper;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -137,7 +137,7 @@ final class GoogleRouteMapperTest extends TestCase
 
     public function test_a_response_without_a_route_becomes_a_typed_exception(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(NoRouteException::class);
 
         (new GoogleRouteResponseMapper())->toRoute(['routes' => []], true);
     }

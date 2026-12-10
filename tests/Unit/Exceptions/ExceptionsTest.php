@@ -5,6 +5,10 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Exceptions;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\BeeMapsException;
+use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRateLimitException;
 use BeeDelivery\BeeMaps\Exceptions\ServiceNotSupportedByProviderException;
 use BeeDelivery\BeeMaps\Tests\TestCase;
@@ -28,5 +32,24 @@ final class ExceptionsTest extends TestCase
         $this->assertSame(Service::Geocoding, $e->service());
         $this->assertSame(429, $e->httpStatus());
         $this->assertSame('OVER_QUERY_LIMIT', $e->providerCode());
+    }
+
+    public function test_no_route_is_still_an_invalid_request_for_existing_catches(): void
+    {
+        $e = new NoRouteException('sem rota');
+
+        $this->assertInstanceOf(InvalidRequestException::class, $e);
+        $this->assertSame('sem rota', $e->getMessage());
+    }
+
+    public function test_a_broken_provider_response_is_a_provider_request_error_with_context(): void
+    {
+        $e = new ProviderResponseException(Provider::Here, Service::RouteOptimization, 'resposta quebrada', 200);
+
+        $this->assertInstanceOf(ProviderRequestException::class, $e);
+        $this->assertNotInstanceOf(InvalidRequestException::class, $e);
+        $this->assertSame(Provider::Here, $e->provider());
+        $this->assertSame(Service::RouteOptimization, $e->service());
+        $this->assertSame(200, $e->httpStatus());
     }
 }

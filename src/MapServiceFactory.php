@@ -17,6 +17,9 @@ use BeeDelivery\BeeMaps\Contracts\Services\Routing;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\ServiceNotSupportedByProviderException;
+use BeeDelivery\BeeMaps\Fallback\FallbackPolicy;
+use BeeDelivery\BeeMaps\Fallback\FallbackServices;
+use BeeDelivery\BeeMaps\Fallback\ProviderChain;
 use BeeDelivery\BeeMaps\Providers\ProviderRegistry;
 
 final class MapServiceFactory
@@ -77,5 +80,21 @@ final class MapServiceFactory
         return $mapProvider instanceof ProvidesRouting
             ? $mapProvider->routing()
             : throw ServiceNotSupportedByProviderException::make($provider, Service::Routing);
+    }
+
+    /**
+     * Os servicos executados por uma cadeia de provedores: cada chamada tenta
+     * os provedores em ordem e passa ao proximo quando o atual nao serve.
+     *
+     * @param (callable(\BeeDelivery\BeeMaps\Fallback\FallbackReport): void)|null $onReport
+     *        Recebe o relatorio de TODA chamada, inclusive quando o primeiro
+     *        provedor responde. Nao deve lancar: o pacote nao captura.
+     */
+    public function withFallback(
+        ProviderChain $chain,
+        ?FallbackPolicy $policy = null,
+        ?callable $onReport = null,
+    ): FallbackServices {
+        return new FallbackServices($this, $chain, $policy ?? new FallbackPolicy(), $onReport);
     }
 }

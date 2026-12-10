@@ -4,7 +4,7 @@ namespace BeeDelivery\BeeMaps\Support;
 
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 
 /**
  * Ordem devolvida por provider so serve se for permutacao COMPLETA dos
@@ -20,7 +20,8 @@ final class WaypointOrder
      *
      * @return list<int>
      *
-     * @throws ProviderRequestException
+     * @throws ProviderResponseException quando a ordem nao e permutacao completa:
+     *         corpo 200 fora do contrato.
      */
     public static function validate(array $order, int $total, Provider $provider, string $origin): array
     {
@@ -62,8 +63,8 @@ final class WaypointOrder
         return $normalized;
     }
 
-    private static function error(Provider $provider, string $message): ProviderRequestException
+    private static function error(Provider $provider, string $message): ProviderResponseException
     {
-        return new ProviderRequestException($provider, Service::RouteOptimization, $message, 200);
+        return new ProviderResponseException($provider, Service::RouteOptimization, $message, 200);
     }
 }

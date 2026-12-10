@@ -6,6 +6,8 @@ use BeeDelivery\BeeMaps\DTOs\Requests\RouteRequest;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Enums\TravelMode;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\MapServiceFactory;
 use BeeDelivery\BeeMaps\Support\Events\MapRequestCompleted;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -159,5 +161,41 @@ final class HereRoutingTest extends TestCase
             ));
 
         $this->assertSame([], $route->optimizedOrder);
+    }
+
+    public function test_a_broken_sequence_response_is_a_provider_response_error_of_routing(): void
+    {
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => [['waypoints' => [
+            ['id' => 'destination1', 'sequence' => 1],
+            ['id' => 'destination1', 'sequence' => 2],
+        ]]]], 200)]);
+
+        try {
+            $this->app->make(MapServiceFactory::class)->routing(Provider::Here)->route($this->optimizedRequest());
+            $this->fail('Devia lancar ProviderResponseException.');
+        } catch (ProviderResponseException $e) {
+            $this->assertSame(Provider::Here, $e->provider());
+            $this->assertSame(Service::Routing, $e->service());
+        }
+    }
+
+    public function test_a_sequence_response_without_waypoints_is_no_route(): void
+    {
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => []], 200)]);
+
+        $this->expectException(NoRouteException::class);
+
+        $this->app->make(MapServiceFactory::class)->routing(Provider::Here)->route($this->optimizedRequest());
+    }
+
+    public function test_a_route_response_without_sections_is_no_route(): void
+    {
+        Http::fake(['router.hereapi.com/*' => Http::response(['routes' => []], 200)]);
+
+        $this->expectException(NoRouteException::class);
+
+        $this->app->make(MapServiceFactory::class)->routing(Provider::Here)->route(
+            new RouteRequest(new Coordinates(50.10228, 8.69821), new Coordinates(50.09878, 8.68752)),
+        );
     }
 }

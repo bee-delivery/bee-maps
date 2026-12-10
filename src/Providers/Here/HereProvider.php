@@ -16,6 +16,7 @@ use BeeDelivery\BeeMaps\Contracts\Services\RouteMatrix;
 use BeeDelivery\BeeMaps\Contracts\Services\RouteOptimization;
 use BeeDelivery\BeeMaps\Contracts\Services\Routing;
 use BeeDelivery\BeeMaps\Enums\Provider;
+use BeeDelivery\BeeMaps\Enums\Service;
 use BeeDelivery\BeeMaps\Exceptions\ConfigurationException;
 use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
 use BeeDelivery\BeeMaps\Exceptions\MissingCredentialsException;
@@ -118,7 +119,7 @@ final class HereProvider implements MapProvider, ProvidesAutocomplete, ProvidesG
             $this->http,
             new HereRouteRequestMapper(),
             new HereRouteResponseMapper(),
-            new HereFindSequenceMapper(),
+            new HereFindSequenceMapper(Service::Routing),
             $this->config['endpoints']['routing'],
             $this->config['endpoints']['findsequence'],
             $this->apiKey(),
@@ -142,7 +143,7 @@ final class HereProvider implements MapProvider, ProvidesAutocomplete, ProvidesG
     {
         return new HereRouteOptimization(
             $this->http,
-            new HereFindSequenceMapper(),
+            new HereFindSequenceMapper(Service::RouteOptimization),
             $this->config['endpoints']['findsequence'],
             $this->apiKey(),
         );

@@ -5,6 +5,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Here;
 use BeeDelivery\BeeMaps\DTOs\Requests\RouteRequest;
 use BeeDelivery\BeeMaps\Enums\TravelMode;
 use BeeDelivery\BeeMaps\Exceptions\InvalidRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereRouteRequestMapper;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereRouteResponseMapper;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -165,7 +166,7 @@ final class HereRouteMapperTest extends TestCase
 
     public function test_a_response_without_a_route_becomes_a_typed_exception(): void
     {
-        $this->expectException(InvalidRequestException::class);
+        $this->expectException(NoRouteException::class);
 
         (new HereRouteResponseMapper())->toRoute(['routes' => []], false);
     }

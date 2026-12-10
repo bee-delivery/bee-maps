@@ -7,7 +7,8 @@ use BeeDelivery\BeeMaps\DTOs\Responses\OptimizedWaypoints;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
 use BeeDelivery\BeeMaps\Enums\Service;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Distance;
@@ -40,10 +41,29 @@ final class FleetRoutingStrategy implements OptimizationStrategy
             ['Authorization' => 'Bearer ' . $this->token->value()],
         );
 
+        // Parada que o otimizador nao consegue atender vem em skippedShipments
+        // e some das visitas. E "sem solucao" para o pedido (NoRouteException,
+        // not_found na cadeia), e precisa ser checado antes da contagem do
+        // WaypointOrder, que veria so uma ordem incompleta.
+        // Salvaguarda: o payload manda as paradas sem penaltyCost (obrigatorias),
+        // e a doc do Google nao diz se uma obrigatoria inviavel aparece aqui ou
+        // volta como erro. Pode nunca disparar na pratica.
+        $skipped = $response['skippedShipments'] ?? [];
+
+        if (is_array($skipped) && $skipped !== []) {
+            throw new NoRouteException(sprintf(
+                'A Cloud Fleet Routing nao conseguiu atender %d de %d paradas informadas.',
+                count($skipped),
+                count($request->intermediates),
+            ));
+        }
+
         $route = $response['routes'][0] ?? null;
 
+        // O optimizeTours devolve uma rota por veiculo, mesmo sem visitas. Sem
+        // routes[0] o corpo esta fora do contrato.
         if (! is_array($route)) {
-            throw $this->error('A Cloud Fleet Routing nao devolveu rota para os pontos informados.');
+            throw $this->error('A Cloud Fleet Routing nao devolveu a rota do veiculo.');
         }
 
         $order = WaypointOrder::validate(
@@ -112,8 +132,8 @@ final class FleetRoutingStrategy implements OptimizationStrategy
         };
     }
 
-    private function error(string $message): ProviderRequestException
+    private function error(string $message): ProviderResponseException
     {
-        return new ProviderRequestException(Provider::Google, Service::RouteOptimization, $message, 200);
+        return new ProviderResponseException(Provider::Google, Service::RouteOptimization, $message, 200);
     }
 }

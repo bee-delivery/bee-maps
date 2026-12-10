@@ -5,6 +5,7 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Google;
 use BeeDelivery\BeeMaps\DTOs\Requests\RouteMatrixRequest;
 use BeeDelivery\BeeMaps\Enums\TravelMode;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteMatrixRequestMapper;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteMatrixResponseMapper;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -110,7 +111,7 @@ final class GoogleRouteMatrixMapperTest extends TestCase
 
     public function test_a_truncated_stream_becomes_an_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/incompleta|1 de 4|elementos/i');
 
         (new GoogleRouteMatrixResponseMapper())->toCollection([
@@ -120,7 +121,7 @@ final class GoogleRouteMatrixMapperTest extends TestCase
 
     public function test_a_duplicated_pair_becomes_an_exception_even_with_the_right_count(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/duplicad|repetid/i');
 
         // Contar elementos nao basta: dois elementos para (0,0) somam 2 e
@@ -134,7 +135,7 @@ final class GoogleRouteMatrixMapperTest extends TestCase
 
     public function test_an_index_outside_the_requested_range_becomes_an_exception(): void
     {
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/fora da faixa|indice/i');
 
         (new GoogleRouteMatrixResponseMapper())->toCollection([
@@ -230,6 +231,9 @@ final class GoogleRouteMatrixMapperTest extends TestCase
             $this->fail('Esperava ProviderRequestException.');
         } catch (ProviderRequestException $e) {
             $this->assertSame('INVALID_ARGUMENT', $e->providerCode());
+            // Erro que o proprio Google reporta no corpo nao e corpo fora do
+            // contrato: fica na classe-pai, com o codigo do provedor.
+            $this->assertNotInstanceOf(ProviderResponseException::class, $e);
         }
     }
 }

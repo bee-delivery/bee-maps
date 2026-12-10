@@ -4,13 +4,15 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Google;
 
 use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
-use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Mappers\GoogleRouteRequestMapper;
 use BeeDelivery\BeeMaps\Providers\Google\Optimization\RoutesStrategy;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Tests\TestCase;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class RoutesStrategyTest extends TestCase
 {
@@ -125,7 +127,7 @@ final class RoutesStrategyTest extends TestCase
             ]],
         ], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/3 pernas.*4|4.*3 pernas/s');
 
         $this->strategy()->optimize(new OptimizeWaypointsRequest(
@@ -149,7 +151,7 @@ final class RoutesStrategyTest extends TestCase
             ]],
         ], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
         $this->expectExceptionMessageMatches('/2 de 3/');
 
         $this->strategy()->optimize(new OptimizeWaypointsRequest(
@@ -159,11 +161,29 @@ final class RoutesStrategyTest extends TestCase
         ));
     }
 
-    public function test_a_response_without_a_route_is_an_error(): void
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function responsesWithoutARoute(): array
     {
-        Http::fake(['routes.googleapis.com/directions/*' => Http::response(['routes' => []], 200)]);
+        return [
+            // proto3 omite lista vazia: "nenhuma rota" pode chegar como {}.
+            'sem routes' => [[]],
+            'routes vazio' => [['routes' => []]],
+        ];
+    }
 
-        $this->expectException(ProviderRequestException::class);
+    /**
+     * @param array<string, mixed> $response
+     */
+    #[DataProvider('responsesWithoutARoute')]
+    public function test_a_response_without_a_route_is_no_route(array $response): void
+    {
+        // Mesmo endpoint (computeRoutes) do Routing, que ja trata a lista vazia
+        // como sem rota. A doc do Google: lista vazia = nenhuma rota encontrada.
+        Http::fake(['routes.googleapis.com/directions/*' => Http::response($response, 200)]);
+
+        $this->expectException(NoRouteException::class);
 
         $this->strategy()->optimize(new OptimizeWaypointsRequest(
             origin: $this->point(0),
