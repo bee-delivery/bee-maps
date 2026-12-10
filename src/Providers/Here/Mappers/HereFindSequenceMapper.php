@@ -83,13 +83,19 @@ final class HereFindSequenceMapper
     /**
      * @return array{distance: int, duration: int}
      *
-     * @throws ProviderResponseException quando a resposta nao traz os totais. O
-     *         HERE manda distance e time explicitos: ausencia e falha, nao
-     *         omissao de valor zero como no proto3 do Google.
+     * @throws NoRouteException quando nao vem sequencia nenhuma (sem solucao).
+     *         A sequencia e conferida antes dos totais: o mesmo corpo vazio
+     *         tem que ser "sem rota" no Routing e na RouteOptimization, seja
+     *         qual for o metodo chamado primeiro.
+     * @throws ProviderResponseException quando a sequencia veio, mas sem os
+     *         totais. O HERE manda distance e time explicitos: ausencia e
+     *         falha, nao omissao de valor zero como no proto3 do Google.
      */
     public function toTotals(array $response): array
     {
-        $result = $response['results'][0] ?? [];
+        $this->assertHasSequence($response);
+
+        $result = $response['results'][0];
 
         $distance = $result['distance'] ?? null;
         $time = $result['time'] ?? null;
@@ -117,11 +123,7 @@ final class HereFindSequenceMapper
      */
     public function toOrder(array $response, int $totalIntermediates): array
     {
-        $waypoints = $response['results'][0]['waypoints'] ?? null;
-
-        if ($waypoints === null || $waypoints === []) {
-            throw new NoRouteException('O findsequence do HERE nao devolveu sequencia de waypoints.');
-        }
+        $waypoints = $this->assertHasSequence($response);
 
         usort($waypoints, fn (array $a, array $b) => ($a['sequence'] ?? 0) <=> ($b['sequence'] ?? 0));
 
@@ -155,6 +157,26 @@ final class HereFindSequenceMapper
         }
 
         return $order;
+    }
+
+    /**
+     * `results` ausente ou vazio, ou `results[0]` sem waypoints: o HERE nao
+     * achou solucao. E NoRouteException (not_found na cadeia), nao corpo
+     * quebrado.
+     *
+     * @return non-empty-array<array-key, mixed>
+     *
+     * @throws NoRouteException
+     */
+    private function assertHasSequence(array $response): array
+    {
+        $waypoints = $response['results'][0]['waypoints'] ?? null;
+
+        if (! is_array($waypoints) || $waypoints === []) {
+            throw new NoRouteException('O findsequence do HERE nao devolveu sequencia de waypoints.');
+        }
+
+        return $waypoints;
     }
 
     /**

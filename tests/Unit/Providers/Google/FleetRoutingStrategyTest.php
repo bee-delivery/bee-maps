@@ -4,7 +4,11 @@ namespace BeeDelivery\BeeMaps\Tests\Unit\Providers\Google;
 
 use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
+use BeeDelivery\BeeMaps\Enums\Provider;
+use BeeDelivery\BeeMaps\Enums\Service;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
+use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Google\Optimization\FleetRoutingStrategy;
 use BeeDelivery\BeeMaps\Support\Http\MapsHttpClient;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -155,13 +159,60 @@ final class FleetRoutingStrategyTest extends TestCase
         $this->strategy()->optimize($this->request());
     }
 
-    public function test_a_response_without_a_route_is_an_error(): void
+    public function test_a_response_without_a_route_is_a_broken_response(): void
     {
+        // O optimizeTours devolve uma rota por veiculo, mesmo sem visitas. Sem
+        // routes[0] o corpo esta fora do contrato, nao e "sem solucao".
         Http::fake(['routeoptimization.googleapis.com/*' => Http::response(['routes' => []], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        try {
+            $this->strategy()->optimize($this->request());
+
+            $this->fail('Devia lancar ProviderResponseException.');
+        } catch (ProviderResponseException $e) {
+            $this->assertSame(Provider::Google, $e->provider());
+            $this->assertSame(Service::RouteOptimization, $e->service());
+            $this->assertSame(200, $e->httpStatus());
+        }
+    }
+
+    public function test_skipped_shipments_are_no_route(): void
+    {
+        // Parada que o otimizador nao consegue atender sai em skippedShipments,
+        // e a rota vem sem a visita. Isso e "sem solucao" para o pedido inteiro,
+        // e tem que ganhar da validacao da contagem do WaypointOrder (que veria
+        // so "2 de 3" e chamaria de corpo quebrado).
+        Http::fake(['routeoptimization.googleapis.com/*' => Http::response([
+            'routes' => [['visits' => [['shipmentIndex' => 0], ['shipmentIndex' => 2]]]],
+            'skippedShipments' => [['index' => 1, 'reasons' => [['code' => 'CANNOT_BE_PERFORMED_WITHIN_VEHICLE_DISTANCE_LIMIT']]]],
+            'metrics' => ['aggregatedRouteMetrics' => ['travelDistanceMeters' => 1, 'travelDuration' => '1s']],
+        ], 200)]);
+
+        $this->expectException(NoRouteException::class);
 
         $this->strategy()->optimize($this->request());
+    }
+
+    public function test_every_shipment_skipped_is_no_route_even_without_visits(): void
+    {
+        Http::fake(['routeoptimization.googleapis.com/*' => Http::response([
+            'routes' => [[]],
+            'skippedShipments' => [['index' => 0], ['index' => 1], ['index' => 2]],
+        ], 200)]);
+
+        $this->expectException(NoRouteException::class);
+
+        $this->strategy()->optimize($this->request());
+    }
+
+    public function test_an_empty_skipped_shipments_list_is_ignored(): void
+    {
+        Http::fake(['routeoptimization.googleapis.com/*' => Http::response(
+            $this->validResponse() + ['skippedShipments' => []],
+            200,
+        )]);
+
+        $this->assertSame([2, 0, 1], $this->strategy()->optimize($this->request())->order);
     }
 
     public function test_a_zeroed_total_is_not_an_error(): void

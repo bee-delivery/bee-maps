@@ -43,12 +43,13 @@ final class HereRouteOptimization implements RouteOptimization
             ),
         );
 
-        // Corpo 200 fora do contrato sai do mapper como ProviderResponseException
-        // (uma ProviderRequestException), a mesma familia que o lado Google usa:
-        // `catch (ProviderRequestException)` pega os dois. Sequencia ausente sai
-        // como NoRouteException (sem solucao), que a cadeia trata como not_found.
-        $totals = $this->mapper->toTotals($response);
+        // A ordem vem antes dos totais: `results` vazio ou sem waypoints e sem
+        // solucao (NoRouteException, not_found na cadeia), a mesma classificacao
+        // do HereRouting e do lado Google. Corpo 200 fora do contrato (sequencia
+        // presente, totais ausentes ou ordem invalida) sai do mapper como
+        // ProviderResponseException, a mesma familia que o lado Google usa.
         $order = $this->mapper->toOrder($response, count($request->intermediates));
+        $totals = $this->mapper->toTotals($response);
 
         return new OptimizedWaypoints(
             order: $order,

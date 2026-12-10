@@ -11,6 +11,7 @@ use BeeDelivery\BeeMaps\Exceptions\ProviderResponseException;
 use BeeDelivery\BeeMaps\Providers\Here\Mappers\HereFindSequenceMapper;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
 use BeeDelivery\BeeMaps\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class HereFindSequenceMapperTest extends TestCase
 {
@@ -196,7 +197,39 @@ final class HereFindSequenceMapperTest extends TestCase
         // verdade, nao omissao de valor zero como no proto3 do Google.
         $this->expectException(ProviderResponseException::class);
 
-        (new HereFindSequenceMapper(Service::RouteOptimization))->toTotals(['results' => [['waypoints' => []]]]);
+        (new HereFindSequenceMapper(Service::RouteOptimization))->toTotals(['results' => [['waypoints' => [
+            ['id' => 'start', 'sequence' => 0],
+            ['id' => 'destination1', 'sequence' => 1],
+        ]]]]);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function responsesWithoutASequence(): array
+    {
+        return [
+            'sem results' => [[]],
+            'results vazio' => [['results' => []]],
+            'sem waypoints' => [['results' => [['distance' => '1000', 'time' => '100']]]],
+            'waypoints vazio' => [['results' => [['waypoints' => [], 'distance' => '1000', 'time' => '100']]]],
+            'sem waypoints e sem totais' => [['results' => [[]]]],
+        ];
+    }
+
+    /**
+     * Sem sequencia e "sem solucao", com ou sem totais: o mapper confere a
+     * sequencia antes dos totais, para o mesmo corpo vazio ter a mesma
+     * classificacao no Routing e na RouteOptimization.
+     *
+     * @param array<string, mixed> $response
+     */
+    #[DataProvider('responsesWithoutASequence')]
+    public function test_totals_of_a_response_without_a_sequence_is_no_route(array $response): void
+    {
+        $this->expectException(NoRouteException::class);
+
+        (new HereFindSequenceMapper(Service::RouteOptimization))->toTotals($response);
     }
 
     public function test_a_broken_response_carries_the_provider_and_the_service_of_the_mapper(): void

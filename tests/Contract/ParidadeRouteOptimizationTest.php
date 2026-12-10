@@ -5,7 +5,7 @@ namespace BeeDelivery\BeeMaps\Tests\Contract;
 use BeeDelivery\BeeMaps\DTOs\Requests\OptimizeWaypointsRequest;
 use BeeDelivery\BeeMaps\Enums\OptimizationObjective;
 use BeeDelivery\BeeMaps\Enums\Provider;
-use BeeDelivery\BeeMaps\Enums\Service;
+use BeeDelivery\BeeMaps\Exceptions\NoRouteException;
 use BeeDelivery\BeeMaps\Exceptions\ProviderRequestException;
 use BeeDelivery\BeeMaps\MapServiceFactory;
 use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
@@ -156,24 +156,20 @@ final class ParidadeRouteOptimizationTest extends TestCase
     #[DataProvider('providers')]
     public function test_an_unusable_response_throws_the_same_exception_on_both(Provider $provider): void
     {
-        // O portao so cobria o caminho feliz, e era exatamente ai que os dois
-        // divergiam: Google lancava ProviderRequestException e HERE
-        // InvalidRequestException para o MESMO evento.
+        // "Sem solucao" (lista de rotas vazia no Google, results vazio no HERE)
+        // tem que ser a MESMA excecao nos dois: NoRouteException, que a cadeia
+        // conta como not_found. Corpo fora do contrato e outro caso, coberto
+        // pelo teste de ordem incompleta abaixo (ProviderResponseException).
         Http::fake([
             'routes.googleapis.com/directions/*' => Http::response(['routes' => []], 200),
             'wps.hereapi.com/*' => Http::response(['results' => []], 200),
         ]);
 
-        try {
-            $this->app->make(MapServiceFactory::class)
-                ->routeOptimization($provider)
-                ->optimize($this->request(new Coordinates(-23.598, -46.686)));
+        $this->expectException(NoRouteException::class);
 
-            $this->fail('corpo sem resposta usavel devia ter lancado');
-        } catch (ProviderRequestException $e) {
-            $this->assertSame($provider, $e->provider());
-            $this->assertSame(Service::RouteOptimization, $e->service());
-        }
+        $this->app->make(MapServiceFactory::class)
+            ->routeOptimization($provider)
+            ->optimize($this->request(new Coordinates(-23.598, -46.686)));
     }
 
     #[DataProvider('providers')]

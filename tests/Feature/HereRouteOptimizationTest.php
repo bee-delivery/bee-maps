@@ -88,12 +88,11 @@ final class HereRouteOptimizationTest extends TestCase
         });
     }
 
-    public function test_an_unusable_response_becomes_a_provider_exception(): void
+    public function test_empty_results_is_no_solution(): void
     {
-        // Mesmo evento do lado Google: 200 com corpo que nao descreve resposta
-        // usavel. Tem que ser a MESMA classe de excecao nos dois, senao quem
-        // escreve `catch (ProviderRequestException)` pega um provider e deixa o
-        // outro escapar.
+        // Mesmo corpo vazio que o HereRouting trata como sem rota: aqui tambem
+        // e NoRouteException (not_found na cadeia), nao resposta quebrada. O
+        // lado Google faz o mesmo com rotas vazias (ParidadeRouteOptimizationTest).
         Http::fake(['wps.hereapi.com/*' => Http::response(['results' => []], 200)]);
 
         try {
@@ -102,9 +101,8 @@ final class HereRouteOptimizationTest extends TestCase
                 ->optimize($this->request(new Coordinates(-23.598, -46.686), OptimizationObjective::MinDistance));
 
             $this->fail('resposta sem resultado devia ter lancado');
-        } catch (ProviderRequestException $e) {
-            $this->assertSame(Provider::Here, $e->provider());
-            $this->assertSame(Service::RouteOptimization, $e->service());
+        } catch (NoRouteException $e) {
+            $this->assertStringContainsString('sequencia', $e->getMessage());
         }
     }
 
@@ -141,7 +139,7 @@ final class HereRouteOptimizationTest extends TestCase
             ],
         ]]], 200)]);
 
-        $this->expectException(ProviderRequestException::class);
+        $this->expectException(ProviderResponseException::class);
 
         $this->app->make(MapServiceFactory::class)
             ->routeOptimization(Provider::Here)
@@ -150,7 +148,16 @@ final class HereRouteOptimizationTest extends TestCase
 
     public function test_a_broken_response_keeps_provider_service_and_status(): void
     {
-        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => []], 200)]);
+        // Sequencia completa, sem os totais: corpo fora do contrato.
+        Http::fake(['wps.hereapi.com/*' => Http::response(['results' => [[
+            'waypoints' => [
+                ['id' => 'start', 'sequence' => 0],
+                ['id' => 'destination1', 'sequence' => 1],
+                ['id' => 'destination2', 'sequence' => 2],
+                ['id' => 'destination3', 'sequence' => 3],
+                ['id' => 'end', 'sequence' => 4],
+            ],
+        ]]], 200)]);
 
         try {
             $this->app->make(MapServiceFactory::class)
