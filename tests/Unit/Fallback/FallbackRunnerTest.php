@@ -426,6 +426,26 @@ final class FallbackRunnerTest extends TestCase
         $this->assertSame(Provider::Google, $second?->answeredBy);
     }
 
+    public function test_a_call_made_inside_on_report_does_not_overwrite_the_outer_last_report(): void
+    {
+        $runner = null;
+        $inner = null;
+        $runner = new FallbackRunner(function (FallbackReport $report) use (&$runner, &$inner) {
+            // Ex.: o app grava o cache e, para isso, faz outra chamada de mapas
+            // na mesma instancia de dentro do onReport.
+            if ($report->service === Service::Geocoding) {
+                $runner->run(Service::Routing, ProviderChain::of(Provider::Google), fn () => 'rota', fn () => null);
+                $inner = $runner->lastReport();
+            }
+        });
+
+        $runner->run(Service::Geocoding, $this->chain(), fn () => 'ok', fn () => null);
+
+        $this->assertSame(Service::Routing, $inner?->service);
+        $this->assertSame(Service::Geocoding, $runner->lastReport()?->service);
+        $this->assertSame(Provider::Here, $runner->lastReport()?->answeredBy);
+    }
+
     public function test_last_report_is_set_when_the_chain_is_exhausted(): void
     {
         $runner = new FallbackRunner(null);

@@ -29,8 +29,13 @@ final class FallbackServices
     }
 
     /**
-     * Relatorio da ultima chamada feita por estes servicos. Null antes da
-     * primeira chamada ou se a ultima terminou num bug (excecao desconhecida).
+     * Relatorio da ultima chamada concluida nesta instancia. E da instancia, nao
+     * do servico: geocoding(), routing() etc. compartilham o mesmo relatorio,
+     * e vale a ultima chamada que terminou, qualquer que seja o servico. Uma
+     * chamada feita de dentro do onReport nao sobrescreve o da chamada externa.
+     * Null antes da primeira chamada ou se a ultima terminou num bug (excecao
+     * desconhecida). Em uso concorrente (ex.: Octane, workers que reaproveitam
+     * a instancia), crie uma instancia por chamada com withFallback().
      */
     public function lastReport(): ?FallbackReport
     {

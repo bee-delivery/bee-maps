@@ -419,6 +419,10 @@ Dentro de cada degrau vale sempre **o primeiro na ordem da cadeia**, nunca o úl
 
 **`lastReport()`:** para ler o relatório da última chamada sem callback. Vale `null` antes da primeira chamada e depois de uma chamada que terminou em bug (exceção que não é do bee-maps).
 
+- O relatório é **da instância** devolvida por `withFallback()`, não de cada serviço: `geocoding()`, `routing()` etc. dessa instância compartilham o mesmo, e vale a última chamada concluída, qualquer que seja o serviço.
+- Uma chamada de mapas feita na mesma instância **de dentro do `onReport`** não sobrescreve o relatório: depois que a chamada externa termina, `lastReport()` é o dela.
+- Em uso concorrente ou com a instância reaproveitada entre requisições (Octane, singletons, workers), crie uma instância por chamada com `withFallback()`. Senão uma chamada lê o relatório da outra.
+
 ```php
 $services = BeeMaps::withFallback(ProviderChain::of(Provider::Here, Provider::Google));
 $services->geocoding()->geocode('Avenida Paulista, 1000');

@@ -30,8 +30,12 @@ final class FallbackRunner
     }
 
     /**
-     * Relatorio da ultima chamada. Null antes da primeira e quando a ultima
-     * terminou numa excecao desconhecida (bug), que sai sem relatorio.
+     * Relatorio da ultima chamada concluida. O relatorio e da instancia: todos
+     * os servicos que compartilham este runner gravam no mesmo lugar. Uma
+     * chamada feita de dentro do onReport nao sobrescreve o da chamada externa.
+     * Null antes da primeira e quando a ultima terminou numa excecao
+     * desconhecida (bug), que sai sem relatorio. Para uso concorrente ou numa
+     * instancia reaproveitada, crie uma instancia por chamada com withFallback().
      */
     public function lastReport(): ?FallbackReport
     {
@@ -174,6 +178,11 @@ final class FallbackRunner
 
         if ($this->onReport !== null) {
             ($this->onReport)($report);
+
+            // Uma chamada feita na mesma instancia de dentro do onReport ja
+            // gravou o proprio relatorio por cima: o da chamada externa, que
+            // so termina agora, e o que deve prevalecer.
+            $this->lastReport = $report;
         }
     }
 }
