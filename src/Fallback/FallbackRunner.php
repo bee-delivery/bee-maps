@@ -62,8 +62,8 @@ final class FallbackRunner
         $hasNotFound = false;
         $notFoundResult = null;
         $notFoundException = null;
-        $invalidException = null;
-        $lastError = null;
+        /** @var array<string, Throwable> $firstException A primeira de cada FallbackReason, na ordem da cadeia. */
+        $firstException = [];
 
         foreach ($chain->providers() as $provider) {
             try {
@@ -77,16 +77,12 @@ final class FallbackRunner
 
                 $attempts[] = new FallbackAttempt($provider, $reason, $exception);
 
-                if ($reason === FallbackReason::InvalidRequest && $invalidException === null) {
-                    $invalidException = $exception;
-                }
+                $firstException[$reason->value] ??= $exception;
 
                 if ($reason === FallbackReason::NotFound && ! $hasNotFound) {
                     $hasNotFound = true;
                     $notFoundException = $exception;
                 }
-
-                $lastError = $exception;
 
                 continue;
             }
@@ -119,8 +115,18 @@ final class FallbackRunner
 
         $this->report(new FallbackReport($service, $attempts, null, $weakFrom));
 
+        // Cadeia esgotada. Prioridade: fraco > erro transitorio > not_found >
+        // invalid_request > config_error, sempre o PRIMEIRO de cada categoria
+        // na ordem da cadeia, para o resultado nao depender de quem veio por
+        // ultimo. Erro vence not_found porque "o provedor caiu" nao pode chegar
+        // ao app como "o endereco nao existe"; e vence config_error porque a
+        // falta de credencial do reserva esconderia a queda do principal.
         if ($weakFrom !== null) {
             return $weakResult;
+        }
+
+        if (isset($firstException[FallbackReason::Error->value])) {
+            throw $firstException[FallbackReason::Error->value];
         }
 
         if ($hasNotFound) {
@@ -131,13 +137,10 @@ final class FallbackRunner
             return $notFoundResult;
         }
 
-        if ($invalidException !== null) {
-            throw $invalidException;
-        }
-
         // A cadeia nunca e vazia e todo caminho acima ou retorna ou registra
-        // um erro: aqui $lastError e sempre a excecao do ultimo provedor.
-        throw $lastError;
+        // uma excecao: sobra invalid_request ou config_error.
+        throw $firstException[FallbackReason::InvalidRequest->value]
+            ?? $firstException[FallbackReason::ConfigError->value];
     }
 
     /**

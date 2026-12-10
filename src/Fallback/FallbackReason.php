@@ -14,12 +14,12 @@ enum FallbackReason: string
     /** Geocode abaixo do score minimo da politica. Passa ao proximo, guardando o resultado. */
     case WeakMatch = 'weak_match';
 
-    /** Provedor indisponivel: 5xx, timeout, 429. Passa ao proximo. */
+    /** Provedor indisponivel: 5xx, timeout, 429. Passa ao proximo; se ninguem servir, o primeiro e relancado (so o fraco vence). */
     case Error = 'error';
 
-    /** Credencial, provedor nao registrado ou servico nao suportado. Passa ao proximo; o app deve logar. */
+    /** Credencial, provedor nao registrado ou servico nao suportado. Passa ao proximo; o app deve logar. Se ninguem servir, o primeiro so sobe quando nao houve nada melhor. */
     case ConfigError = 'config_error';
 
-    /** A requisicao foi recusada por este provedor (ex.: limite de matriz). Passa ao proximo; se ninguem servir, a primeira e relancada (depois de fraco e not_found). */
+    /** A requisicao foi recusada por este provedor (ex.: limite de matriz). Passa ao proximo; se ninguem servir, a primeira e relancada (depois de fraco, error e not_found; antes de config_error). */
     case InvalidRequest = 'invalid_request';
 }

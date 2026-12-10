@@ -390,7 +390,18 @@ Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`.
 
 **Rota e otimização:** nesses dois serviços a `InvalidRequestException` significa "sem rota" e conta como `not_found`. `MatrixTooLargeException` é `invalid_request` em todos os serviços.
 
-**Quando ninguém serve:** volta o resultado fraco do primeiro provedor que deu `weak_match`. Se não houver, volta o primeiro `not_found` (coleção vazia, ou a exceção de sem rota). Depois, sobe a primeira `InvalidRequestException`. Por último, sobe a exceção do último provedor que deu erro. Ou seja: fraco > `not_found` > `invalid_request` > último erro.
+**Quando ninguém serve**, a chamada devolve ou lança, nesta ordem de prioridade:
+
+1. o resultado fraco (`weak_match`);
+2. a primeira queda transitória (`error`: 5xx, timeout, conexão, 429);
+3. o primeiro `not_found` (a coleção vazia, ou a exceção de sem rota);
+4. a primeira `invalid_request`;
+5. o primeiro `config_error`.
+
+Dentro de cada degrau vale sempre **o primeiro na ordem da cadeia**, nunca o último provedor tentado. Dois exemplos:
+
+- Cadeia `[Here, Google]`, HERE responde 503 e o Google está sem `api_key`: sobe a `ProviderUnavailableException` do HERE, e não a `MissingCredentialsException` do Google. O app vê a queda, que é transitória; a falta de credencial do reserva chega no relatório como `config_error`.
+- Cadeia `[Google, Here]`, Google responde 503 e o HERE devolve vazio: sobe a `ProviderUnavailableException` do Google, e não a coleção vazia. Devolver vazio faria o app concluir que o endereço não existe, quando na verdade o provedor principal caiu.
 
 **O Google não devolve `matchScore`.** Na prática, `weak_match` só acontece com o HERE.
 

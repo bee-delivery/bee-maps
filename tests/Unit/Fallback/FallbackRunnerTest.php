@@ -178,15 +178,128 @@ final class FallbackRunnerTest extends TestCase
         $this->assertSame([FallbackReason::InvalidRequest, FallbackReason::InvalidRequest], $this->failures($this->onlyReport()));
     }
 
-    public function test_invalid_request_outranks_a_later_error(): void
+    public function test_error_outranks_an_earlier_invalid_request(): void
     {
-        $invalid = new InvalidRequestException('invalida');
+        $error = $this->unavailable(Provider::Google);
 
         try {
-            $this->runChain(Service::PlaceSearch, ['here' => $invalid, 'google' => $this->unavailable(Provider::Google)]);
-            $this->fail('Devia relancar a InvalidRequest.');
+            $this->runChain(Service::PlaceSearch, ['here' => new InvalidRequestException('invalida'), 'google' => $error]);
+            $this->fail('Devia relancar o erro.');
+        } catch (ProviderUnavailableException $caught) {
+            $this->assertSame($error, $caught);
+        }
+    }
+
+    public function test_jorzel_case_error_then_config_error_rethrows_the_error(): void
+    {
+        // Cadeia [here, google]: HERE 503 e Google sem api_key. O app tem que
+        // ver a queda (transitoria), nao a falta de credencial do reserva.
+        $error = $this->unavailable(Provider::Here);
+
+        try {
+            $this->runChain(Service::Geocoding, [
+                'here' => $error,
+                'google' => MissingCredentialsException::make(Provider::Google, 'bee-maps.google.api_key'),
+            ]);
+            $this->fail('Devia relancar o 503.');
+        } catch (ProviderUnavailableException $caught) {
+            $this->assertSame($error, $caught);
+        }
+
+        $this->assertSame([FallbackReason::Error, FallbackReason::ConfigError], $this->failures($this->onlyReport()));
+    }
+
+    public function test_jorzel_case_error_then_empty_rethrows_the_error(): void
+    {
+        // Cadeia [google, here]: Google 503 e HERE vazio. Devolver a colecao
+        // vazia faria o app concluir que o endereco nao existe.
+        $error = $this->unavailable(Provider::Google);
+
+        try {
+            $this->runner()->run(
+                Service::Geocoding,
+                ProviderChain::of(Provider::Google, Provider::Here),
+                fn (Provider $provider) => $provider === Provider::Google ? throw $error : 'vazio',
+                fn (mixed $result) => $result === 'vazio' ? FallbackReason::NotFound : null,
+            );
+            $this->fail('Devia relancar o 503.');
+        } catch (ProviderUnavailableException $caught) {
+            $this->assertSame($error, $caught);
+        }
+
+        $this->assertSame([FallbackReason::Error, FallbackReason::NotFound], $this->failures($this->onlyReport()));
+    }
+
+    public function test_error_outranks_a_not_found_by_exception(): void
+    {
+        $error = $this->unavailable(Provider::Google);
+
+        try {
+            $this->runChain(Service::Routing, ['here' => new InvalidRequestException('sem rota'), 'google' => $error]);
+            $this->fail('Devia relancar o erro.');
+        } catch (ProviderUnavailableException $caught) {
+            $this->assertSame($error, $caught);
+        }
+    }
+
+    public function test_error_outranks_a_later_config_error_and_an_earlier_one(): void
+    {
+        $error = $this->unavailable(Provider::Google);
+
+        try {
+            $this->runChain(Service::Routing, [
+                'here' => MissingCredentialsException::make(Provider::Here, 'bee-maps.here.api_key'),
+                'google' => $error,
+            ]);
+            $this->fail('Devia relancar o erro.');
+        } catch (ProviderUnavailableException $caught) {
+            $this->assertSame($error, $caught);
+        }
+    }
+
+    public function test_not_found_by_exception_outranks_a_later_invalid_request(): void
+    {
+        $noRoute = new InvalidRequestException('sem rota');
+
+        try {
+            $this->runChain(Service::Routing, ['here' => $noRoute, 'google' => MatrixTooLargeException::make(Provider::Google, 700, 625)]);
+            $this->fail('Devia relancar o sem rota.');
         } catch (InvalidRequestException $caught) {
-            $this->assertSame($invalid, $caught);
+            $this->assertSame($noRoute, $caught);
+        }
+
+        $this->assertSame([FallbackReason::NotFound, FallbackReason::InvalidRequest], $this->failures($this->onlyReport()));
+    }
+
+    public function test_invalid_request_outranks_a_config_error(): void
+    {
+        foreach ([
+            ['config' => 'here', 'invalid' => 'google'],
+            ['config' => 'google', 'invalid' => 'here'],
+        ] as $order) {
+            $invalid = new InvalidRequestException('invalida');
+
+            try {
+                $this->runChain(Service::PlaceSearch, [
+                    $order['config'] => MissingCredentialsException::make(Provider::Here, 'bee-maps.here.api_key'),
+                    $order['invalid'] => $invalid,
+                ]);
+                $this->fail('Devia relancar a InvalidRequest.');
+            } catch (InvalidRequestException $caught) {
+                $this->assertSame($invalid, $caught);
+            }
+        }
+    }
+
+    public function test_only_errors_rethrow_the_first_error_even_after_a_rate_limit(): void
+    {
+        $first = new ProviderRateLimitException(Provider::Here, Service::Routing, 'limite', 429);
+
+        try {
+            $this->runChain(Service::Routing, ['here' => $first, 'google' => $this->unavailable(Provider::Google)]);
+            $this->fail('Devia relancar o primeiro erro.');
+        } catch (ProviderRateLimitException $caught) {
+            $this->assertSame($first, $caught);
         }
     }
 
@@ -206,6 +319,14 @@ final class FallbackRunnerTest extends TestCase
         $this->assertSame(Provider::Here, $this->onlyReport()->weakResultFrom);
     }
 
+    public function test_weak_result_outranks_an_earlier_error(): void
+    {
+        $result = $this->runChain(Service::Geocoding, ['here' => $this->unavailable(Provider::Here), 'google' => 'fraco']);
+
+        $this->assertSame('fraco', $result);
+        $this->assertSame(Provider::Google, $this->onlyReport()->weakResultFrom);
+    }
+
     public function test_weak_result_outranks_a_later_not_found_by_exception(): void
     {
         $result = $this->runChain(Service::Routing, ['here' => 'fraco', 'google' => new InvalidRequestException('sem rota')]);
@@ -220,18 +341,18 @@ final class FallbackRunnerTest extends TestCase
         $this->assertSame('vazio', $result);
     }
 
-    public function test_all_config_errors_rethrow_the_last(): void
+    public function test_all_config_errors_rethrow_the_first(): void
     {
-        $last = new ProviderAuthenticationException(Provider::Google, Service::Routing, 'chave invalida', 401);
+        $first = MissingCredentialsException::make(Provider::Here, 'bee-maps.here.api_key');
 
         try {
             $this->runChain(Service::Routing, [
-                'here' => MissingCredentialsException::make(Provider::Here, 'bee-maps.here.api_key'),
-                'google' => $last,
+                'here' => $first,
+                'google' => new ProviderAuthenticationException(Provider::Google, Service::Routing, 'chave invalida', 401),
             ]);
-            $this->fail('Devia relancar o ultimo.');
-        } catch (ProviderAuthenticationException $caught) {
-            $this->assertSame($last, $caught);
+            $this->fail('Devia relancar o primeiro.');
+        } catch (MissingCredentialsException $caught) {
+            $this->assertSame($first, $caught);
         }
     }
 
@@ -302,7 +423,10 @@ final class FallbackRunnerTest extends TestCase
 
     public function test_exhausted_with_not_found_returns_the_empty_value(): void
     {
-        $result = $this->runChain(Service::Geocoding, ['here' => $this->unavailable(Provider::Here), 'google' => 'vazio']);
+        $result = $this->runChain(Service::Geocoding, [
+            'here' => MissingCredentialsException::make(Provider::Here, 'bee-maps.here.api_key'),
+            'google' => 'vazio',
+        ]);
 
         $this->assertSame('vazio', $result);
         $this->assertNull($this->onlyReport()->answeredBy);
@@ -313,24 +437,27 @@ final class FallbackRunnerTest extends TestCase
         $noRoute = new InvalidRequestException('sem rota');
 
         try {
-            $this->runChain(Service::Routing, ['here' => $noRoute, 'google' => $this->unavailable(Provider::Google)]);
+            $this->runChain(Service::Routing, [
+                'here' => $noRoute,
+                'google' => MissingCredentialsException::make(Provider::Google, 'bee-maps.google.api_key'),
+            ]);
             $this->fail('Devia relancar o sem rota.');
         } catch (InvalidRequestException $caught) {
             $this->assertSame($noRoute, $caught);
         }
 
-        $this->assertSame([FallbackReason::NotFound, FallbackReason::Error], $this->failures($this->onlyReport()));
+        $this->assertSame([FallbackReason::NotFound, FallbackReason::ConfigError], $this->failures($this->onlyReport()));
     }
 
-    public function test_exhausted_with_only_errors_rethrows_the_last(): void
+    public function test_exhausted_with_only_errors_rethrows_the_first(): void
     {
-        $last = $this->unavailable(Provider::Google);
+        $first = $this->unavailable(Provider::Here);
 
         try {
-            $this->runChain(Service::Routing, ['here' => $this->unavailable(Provider::Here), 'google' => $last]);
-            $this->fail('Devia relancar o erro do ultimo.');
+            $this->runChain(Service::Routing, ['here' => $first, 'google' => $this->unavailable(Provider::Google)]);
+            $this->fail('Devia relancar o erro do primeiro.');
         } catch (ProviderUnavailableException $caught) {
-            $this->assertSame($last, $caught);
+            $this->assertSame($first, $caught);
         }
 
         $this->assertNull($this->onlyReport()->answeredBy);
