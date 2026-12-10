@@ -312,7 +312,7 @@ new OptimizeWaypointsRequest($origem, $origem, $paradas);
 new OptimizeWaypointsRequest($origem, null, $paradas);
 ```
 
-**`$order` nunca contém origem nem destino** — são pontos fixos, não resultado da otimização. E nunca vem parcial: uma ordem com buraco apagaria paradas no `array_map` acima, então índice repetido, fora de faixa ou contagem errada viram `ProviderRequestException`.
+**`$order` nunca contém origem nem destino** — são pontos fixos, não resultado da otimização. E nunca vem parcial: uma ordem com buraco apagaria paradas no `array_map` acima, então índice repetido, fora de faixa ou contagem errada viram `ProviderResponseException` (subclasse de `ProviderRequestException`).
 
 ### Objetivo e estratégia
 
@@ -644,6 +644,7 @@ Mudanças que afetam quem usa o pacote direto, mesmo sem `withFallback()`:
 - **HERE, rota otimizada com corpo quebrado.** No `Routing` com `optimizeIntermediates`, um findsequence que volta com ordem incompleta, waypoint repetido ou fora da faixa era `InvalidRequestException` e agora é `ProviderResponseException`. Um `catch (InvalidRequestException)` em volta de `route()` **deixa de pegar** esse caso; capture `ProviderRequestException` também.
 - **Otimização sem solução é `NoRouteException`, nos dois provedores.** `routes` vazio no `computeRoutes` do Google, `results` vazio ou sem waypoints no findsequence do HERE e parada em `skippedShipments` no Fleet Routing. É subclasse de `InvalidRequestException`. Antes esses casos eram `ProviderRequestException`, então um `catch (ProviderRequestException)` em volta de `optimize()` **deixa de pegar** a otimização sem solução.
 - **Corpo 200 fora do contrato é `ProviderResponseException`** (ordem incompleta ou repetida, pernas a menos, matriz incompleta, par duplicado ou fora da faixa, HERE sem `matrix`). É subclasse de `ProviderRequestException`, então os `catch` existentes continuam pegando.
+- **`HereFindSequenceMapper` exige o `Service` no construtor.** É `@internal`; só afeta quem o instancia direto.
 - **Cadeia esgotada (`withFallback()`).** A prioridade passou a ser fraco, `error`, `not_found`, `invalid_request` e `config_error`, e sobe **a primeira exceção de cada categoria** na ordem da cadeia, não a do último provedor tentado. Onde antes vinha coleção vazia ou `NoRouteException`, pode vir a exceção de um provedor que caiu. Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
 
 ## Atualizando o pacote

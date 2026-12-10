@@ -45,6 +45,9 @@ final class FleetRoutingStrategy implements OptimizationStrategy
         // e some das visitas. E "sem solucao" para o pedido (NoRouteException,
         // not_found na cadeia), e precisa ser checado antes da contagem do
         // WaypointOrder, que veria so uma ordem incompleta.
+        // Salvaguarda: o payload manda as paradas sem penaltyCost (obrigatorias),
+        // e a doc do Google nao diz se uma obrigatoria inviavel aparece aqui ou
+        // volta como erro. Pode nunca disparar na pratica.
         $skipped = $response['skippedShipments'] ?? [];
 
         if (is_array($skipped) && $skipped !== []) {
