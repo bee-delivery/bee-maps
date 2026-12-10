@@ -60,4 +60,13 @@ final class FallbackPolicyTest extends TestCase
         $this->assertTrue($policy->isWeakGeocode($this->results(null, 0.5)));
         $this->assertFalse($policy->isWeakGeocode($this->results(null, 0.9)));
     }
+
+    public function test_best_geocode_score_is_the_highest_score_of_the_collection(): void
+    {
+        $policy = new FallbackPolicy(0.8);
+
+        $this->assertSame(0.7, $policy->bestGeocodeScore($this->results(0.5, null, 0.7)));
+        $this->assertNull($policy->bestGeocodeScore($this->results(null, null)));
+        $this->assertNull($policy->bestGeocodeScore($this->results()));
+    }
 }

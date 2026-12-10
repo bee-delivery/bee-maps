@@ -43,10 +43,13 @@ final class FallbackRunner
      *
      * @param callable(Provider): T              $call
      * @param callable(T): ?FallbackReason       $judge So NotFound, WeakMatch ou null (serviu).
+     * @param (callable(T): ?float)|null         $score Desempata os WeakMatch: com a cadeia
+     *                                                  esgotada, volta o de maior score. Empate,
+     *                                                  score null ou sem funcao: fica o primeiro.
      *
      * @return T
      */
-    public function run(Service $service, ProviderChain $chain, callable $call, callable $judge): mixed
+    public function run(Service $service, ProviderChain $chain, callable $call, callable $judge, ?callable $score = null): mixed
     {
         $this->lastReport = null;
 
@@ -54,6 +57,7 @@ final class FallbackRunner
         $attempts = [];
         $weakFrom = null;
         $weakResult = null;
+        $weakScore = null;
         $hasNotFound = false;
         $notFoundResult = null;
         $notFoundException = null;
@@ -94,9 +98,16 @@ final class FallbackRunner
             $attempts[] = new FallbackAttempt($provider, $reason, null);
 
             if ($reason === FallbackReason::WeakMatch) {
-                if ($weakFrom === null) {
+                $resultScore = $score === null ? null : $score($result);
+
+                // Troca so com score estritamente maior que o guardado. Empate,
+                // ou score null de qualquer lado, nao tem como comparar: fica
+                // o primeiro, como antes de existir o desempate.
+                if ($weakFrom === null
+                    || ($resultScore !== null && $weakScore !== null && $resultScore > $weakScore)) {
                     $weakFrom = $provider;
                     $weakResult = $result;
+                    $weakScore = $resultScore;
                 }
 
                 continue;

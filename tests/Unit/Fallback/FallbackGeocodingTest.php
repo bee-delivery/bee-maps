@@ -109,6 +109,21 @@ final class FallbackGeocodingTest extends TestCase
         $this->assertSame(Provider::Here, $this->reports[0]->weakResultFrom);
     }
 
+    public function test_among_weak_geocodes_the_one_with_the_highest_score_is_kept(): void
+    {
+        $this->here->services->handlers['geocode'] = fn () => new GeocodeResultCollection(self::geocodeResult('here', 0.3));
+        $this->google->services->handlers['geocode'] = fn () => new GeocodeResultCollection(
+            self::geocodeResult('google-baixo', 0.2),
+            self::geocodeResult('google', 0.79),
+        );
+
+        $result = $this->geocoding(0.8)->geocode('Rua A, 10');
+
+        $this->assertSame('google', $result->all()[1]->address->formatted);
+        $this->assertNull($this->reports[0]->answeredBy);
+        $this->assertSame(Provider::Google, $this->reports[0]->weakResultFrom);
+    }
+
     public function test_low_score_does_not_fall_back_when_the_threshold_is_off(): void
     {
         $this->here->services->handlers['geocode'] = fn () => new GeocodeResultCollection(self::geocodeResult('here', 0.1));

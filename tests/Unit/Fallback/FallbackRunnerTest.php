@@ -457,6 +457,57 @@ final class FallbackRunnerTest extends TestCase
         $this->assertSame(Provider::Here, $report->weakResultFrom);
     }
 
+    /**
+     * @param array<string, mixed>        $behaviour chave = Provider->value
+     * @param array<string, float|null>   $scores    score de cada resultado fraco
+     */
+    private function runWeakChain(array $behaviour, array $scores): mixed
+    {
+        return $this->runner()->run(
+            Service::Geocoding,
+            $this->chain(),
+            fn (Provider $provider) => $behaviour[$provider->value],
+            fn (mixed $result) => str_starts_with((string) $result, 'fraco') ? FallbackReason::WeakMatch : null,
+            fn (mixed $result) => $scores[$result] ?? null,
+        );
+    }
+
+    public function test_among_weak_results_the_highest_score_is_kept(): void
+    {
+        $result = $this->runWeakChain(
+            ['here' => 'fraco-here', 'google' => 'fraco-google'],
+            ['fraco-here' => 0.3, 'fraco-google' => 0.79],
+        );
+
+        $this->assertSame('fraco-google', $result);
+        $this->assertSame(Provider::Google, $this->onlyReport()->weakResultFrom);
+    }
+
+    public function test_among_weak_results_a_lower_later_score_keeps_the_first(): void
+    {
+        $result = $this->runWeakChain(
+            ['here' => 'fraco-here', 'google' => 'fraco-google'],
+            ['fraco-here' => 0.7, 'fraco-google' => 0.5],
+        );
+
+        $this->assertSame('fraco-here', $result);
+        $this->assertSame(Provider::Here, $this->onlyReport()->weakResultFrom);
+    }
+
+    public function test_among_weak_results_a_tie_or_a_null_score_keeps_the_first(): void
+    {
+        foreach ([
+            ['fraco-here' => 0.5, 'fraco-google' => 0.5],
+            ['fraco-here' => null, 'fraco-google' => 0.5],
+            ['fraco-here' => 0.5, 'fraco-google' => null],
+        ] as $scores) {
+            $result = $this->runWeakChain(['here' => 'fraco-here', 'google' => 'fraco-google'], $scores);
+
+            $this->assertSame('fraco-here', $result);
+            $this->assertSame(Provider::Here, $this->onlyReport()->weakResultFrom);
+        }
+    }
+
     public function test_exhausted_with_not_found_returns_the_empty_value(): void
     {
         $result = $this->runChain(Service::Geocoding, [

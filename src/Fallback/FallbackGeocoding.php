@@ -29,6 +29,7 @@ final class FallbackGeocoding implements Geocoding
             $this->chain,
             fn (Provider $provider) => $this->maps->geocoding($provider)->geocode($query, $filters),
             $this->judge(...),
+            $this->policy->bestGeocodeScore(...),
         );
     }
 
@@ -39,6 +40,7 @@ final class FallbackGeocoding implements Geocoding
             $this->chain,
             fn (Provider $provider) => $this->maps->geocoding($provider)->reverse($coordinates),
             $this->judge(...),
+            $this->policy->bestGeocodeScore(...),
         );
     }
 

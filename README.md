@@ -396,7 +396,7 @@ Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`.
 
 **Quando ninguém serve**, a chamada devolve ou lança, nesta ordem de prioridade:
 
-1. o resultado fraco (`weak_match`);
+1. o resultado fraco (`weak_match`); havendo mais de um, o de **maior score** (no geocode, o maior `matchScore` da coleção, a mesma métrica comparada com `minGeocodeMatchScore`). Empate ou score ausente mantém o primeiro. `FallbackReport::$weakResultFrom` é o provedor desse resultado;
 2. a primeira queda transitória (`error`: 5xx, timeout, conexão, 429);
 3. o primeiro `not_found` (a coleção vazia, ou a exceção de sem rota);
 4. a primeira `invalid_request`;

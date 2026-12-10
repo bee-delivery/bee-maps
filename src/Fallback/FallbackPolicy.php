@@ -24,19 +24,27 @@ final readonly class FallbackPolicy
      */
     public function isWeakGeocode(GeocodeResultCollection $results): bool
     {
-        if ($this->minGeocodeMatchScore === null || $results->isEmpty()) {
+        if ($this->minGeocodeMatchScore === null) {
             return false;
         }
 
+        $best = $this->bestGeocodeScore($results);
+
+        return $best !== null && $best < $this->minGeocodeMatchScore;
+    }
+
+    /**
+     * A metrica que o isWeakGeocode compara com o minimo: o maior matchScore
+     * da colecao. Null quando nenhum resultado tem score (ou a colecao e vazia).
+     * E tambem o que desempata os fracos quando a cadeia se esgota.
+     */
+    public function bestGeocodeScore(GeocodeResultCollection $results): ?float
+    {
         $scores = array_filter(
             array_map(fn (GeocodeResult $result) => $result->matchScore, $results->all()),
             fn (?float $score) => $score !== null,
         );
 
-        if ($scores === []) {
-            return false;
-        }
-
-        return max($scores) < $this->minGeocodeMatchScore;
+        return $scores === [] ? null : max($scores);
     }
 }
