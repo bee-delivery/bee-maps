@@ -125,7 +125,7 @@ final class FallbackRunner
 
         $this->report(new FallbackReport($service, $attempts, null, $weakFrom));
 
-        // Cadeia esgotada. Prioridade: fraco > erro transitorio > not_found >
+        // Cadeia esgotada. Prioridade: fraco > error (falha do provedor) > not_found >
         // invalid_request > config_error, sempre o PRIMEIRO de cada categoria
         // na ordem da cadeia, para o resultado nao depender de quem veio por
         // ultimo. Erro vence not_found porque "o provedor caiu" nao pode chegar

@@ -18,6 +18,9 @@ use BeeDelivery\BeeMaps\Support\ValueObjects\Coordinates;
  * Os waypoints intermediarios sao nomeados destination1..destinationN, e a
  * resposta devolve os mesmos ids com o campo `sequence`. A traducao de volta
  * para indices do array original e o que mantem o contrato do pacote estavel.
+ *
+ * @internal Montado pelo HereProvider; o construtor exige o Service (Routing ou
+ *           RouteOptimization) e pode mudar sem aviso. Use os contratos.
  */
 final class HereFindSequenceMapper
 {

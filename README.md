@@ -392,12 +392,12 @@ Os serviços devolvidos implementam os mesmos contratos (`Geocoding`, `Routing`.
 
 - `NoRouteException`: o provedor respondeu e não há rota (ou solução de otimização) entre os pontos. Conta como `not_found`. É **subclasse de `InvalidRequestException`**, então um `catch (InvalidRequestException)` que já existia no app continua pegando.
 - `InvalidRequestException` (as outras): a requisição é malformada ou foi recusada (ex.: `MatrixTooLargeException`). Conta como `invalid_request`, também em rota e otimização.
-- `ProviderResponseException`: o provedor respondeu 200 com um corpo fora do contrato (ex.: o findsequence do HERE devolveu ordem incompleta). É uma `ProviderRequestException` e conta como `error`. Não passa pelo retry HTTP, porque é lançada depois da resposta.
+- `ProviderResponseException`: o provedor respondeu 200 com um corpo fora do contrato (ex.: ordem de otimização incompleta, pernas a menos, matriz incompleta ou com par duplicado). É uma `ProviderRequestException` e conta como `error`. Não passa pelo retry HTTP, porque é lançada depois da resposta.
 
 **Quando ninguém serve**, a chamada devolve ou lança, nesta ordem de prioridade:
 
 1. o resultado fraco (`weak_match`); havendo mais de um, o de **maior score** (no geocode, o maior `matchScore` da coleção, a mesma métrica comparada com `minGeocodeMatchScore`). Empate ou score ausente mantém o primeiro. `FallbackReport::$weakResultFrom` é o provedor desse resultado;
-2. a primeira queda transitória (`error`: 5xx, timeout, conexão, 429);
+2. a primeira falha do provedor (`error`): 5xx, timeout ou erro de conexão, 429, os outros 4xx que não são de credencial (401 e 403 contam como `config_error`) e `ProviderResponseException` (corpo 200 fora do contrato);
 3. o primeiro `not_found` (a coleção vazia, ou a exceção de sem rota);
 4. a primeira `invalid_request`;
 5. o primeiro `config_error`.
@@ -615,8 +615,9 @@ Um valor malformado em qualquer uma das duas é `ConfigurationException`, não `
   job e não cabe dentro de uma request HTTP.
 - **Matriz incompleta é erro, não resultado parcial.** Se o provider interromper o cálculo
   no meio (o `computeRouteMatrix` do Google faz isso com HTTP 200, anexando o erro ao
-  final do stream) ou responder sem a matriz, o pacote lança `ProviderRequestException`
-  em vez de devolver uma coleção com buracos.
+  final do stream) ou responder sem a matriz, o pacote lança `ProviderResponseException`
+  em vez de devolver uma coleção com buracos. O erro que o Google anexa ao stream sai como
+  `ProviderRequestException` (a classe-pai), com o código do provedor em `providerCode()`.
 
 **Sobre a otimização de paradas:**
 
@@ -635,6 +636,15 @@ Um valor malformado em qualquer uma das duas é `ConfigurationException`, não `
   recusar quebraria quem itera sobre pedidos e às vezes encontra um de uma parada só.
 
 **A suíte não roda contra Laravel 10.** O `orchestra/testbench ^8.0` só casa com versões pontuais do Laravel 10 bloqueadas por advisories de segurança. Isso afeta só o desenvolvimento do pacote — **consumidores em Laravel 10 instalam normalmente** (verificado por resolução do Composer com plataforma forçada).
+
+## Atualizando para a 0.7
+
+Mudanças que afetam quem usa o pacote direto, mesmo sem `withFallback()`:
+
+- **HERE, rota otimizada com corpo quebrado.** No `Routing` com `optimizeIntermediates`, um findsequence que volta com ordem incompleta, waypoint repetido ou fora da faixa era `InvalidRequestException` e agora é `ProviderResponseException`. Um `catch (InvalidRequestException)` em volta de `route()` **deixa de pegar** esse caso; capture `ProviderRequestException` também.
+- **Otimização sem solução é `NoRouteException`, nos dois provedores.** `routes` vazio no `computeRoutes` do Google, `results` vazio ou sem waypoints no findsequence do HERE e parada em `skippedShipments` no Fleet Routing. É subclasse de `InvalidRequestException`. Antes esses casos eram `ProviderRequestException`, então um `catch (ProviderRequestException)` em volta de `optimize()` **deixa de pegar** a otimização sem solução.
+- **Corpo 200 fora do contrato é `ProviderResponseException`** (ordem incompleta ou repetida, pernas a menos, matriz incompleta, par duplicado ou fora da faixa, HERE sem `matrix`). É subclasse de `ProviderRequestException`, então os `catch` existentes continuam pegando.
+- **Cadeia esgotada (`withFallback()`).** A prioridade passou a ser fraco, `error`, `not_found`, `invalid_request` e `config_error`, e sobe **a primeira exceção de cada categoria** na ordem da cadeia, não a do último provedor tentado. Onde antes vinha coleção vazia ou `NoRouteException`, pode vir a exceção de um provedor que caiu. Ver [Cadeia de provedores e fallback](#cadeia-de-provedores-e-fallback).
 
 ## Atualizando o pacote
 

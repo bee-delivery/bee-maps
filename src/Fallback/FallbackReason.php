@@ -14,7 +14,13 @@ enum FallbackReason: string
     /** Geocode abaixo do score minimo da politica. Passa ao proximo, guardando o resultado. */
     case WeakMatch = 'weak_match';
 
-    /** Provedor indisponivel ou resposta fora do contrato: 5xx, timeout, 429, ProviderResponseException. Passa ao proximo; se ninguem servir, o primeiro e relancado (so o fraco vence). */
+    /**
+     * Falha do provedor, nao so queda transitoria: 5xx, timeout ou erro de
+     * conexao, 429, os outros 4xx que nao sao de credencial (401/403 sao
+     * config_error) e ProviderResponseException (corpo 200 fora do contrato).
+     * Passa ao proximo; se ninguem servir, o primeiro e relancado (so o fraco
+     * vence).
+     */
     case Error = 'error';
 
     /** Credencial, provedor nao registrado ou servico nao suportado. Passa ao proximo; o app deve logar. Se ninguem servir, o primeiro so sobe quando nao houve nada melhor. */
